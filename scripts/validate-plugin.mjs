@@ -324,13 +324,39 @@ if (fs.existsSync(marketplacePath)) {
     if (mp.$schema !== undefined) {
       fail('marketplace.json: remove "$schema" — Cursor rejects external schema URLs on marketplace manifests');
     }
+    // Official Cursor marketplace schema (cursor/plugins schemas/marketplace.schema.json):
+    // root additionalProperties:false — only name, owner, metadata, plugins.
+    // pluginEntry additionalProperties:false — only name, source, description, minClientVersions.
+    // Extra fields (version, keywords, logo, category, …) make Cursor GitHub install fail.
+    const MP_ROOT_KEYS = new Set(['name', 'owner', 'metadata', 'plugins']);
+    const MP_OWNER_KEYS = new Set(['name', 'email']);
+    const MP_ENTRY_KEYS = new Set(['name', 'source', 'description', 'minClientVersions']);
+    for (const key of Object.keys(mp)) {
+      if (!MP_ROOT_KEYS.has(key)) {
+        fail(`marketplace.json: "${key}" is not in Cursor marketplace schema — allowed: name, owner, metadata, plugins`);
+      }
+    }
     if (!mp.name || !KEBAB_REGEX.test(mp.name)) fail('marketplace.json: name required (kebab-case)');
     else ok(`marketplace.json: name=${mp.name}`);
     if (!mp.owner?.name) fail('marketplace.json: owner.name required');
+    if (mp.owner && typeof mp.owner === 'object') {
+      for (const key of Object.keys(mp.owner)) {
+        if (!MP_OWNER_KEYS.has(key)) {
+          fail(`marketplace.json: owner."${key}" is not in Cursor marketplace schema — allowed: name, email`);
+        }
+      }
+    }
     if (!Array.isArray(mp.plugins) || mp.plugins.length === 0) fail('marketplace.json: plugins[] required');
     else {
+      for (const [i, entry] of mp.plugins.entries()) {
+        if (!entry?.name || !entry?.source) fail(`marketplace.json: plugins[${i}] needs name + source`);
+        for (const key of Object.keys(entry || {})) {
+          if (!MP_ENTRY_KEYS.has(key)) {
+            fail(`marketplace.json: plugins[${i}]."${key}" is not in Cursor marketplace schema (allowed: name, source, description, minClientVersions) — move to plugins/.../plugin.json`);
+          }
+        }
+      }
       const entry = mp.plugins.find((p) => p.name === 'agentstack') || mp.plugins[0];
-      if (!entry?.name || !entry?.source) fail('marketplace.json: each plugin needs name + source');
       const pluginRoot = mp.metadata?.pluginRoot || '';
       const sourceDir = path.join(ROOT, pluginRoot, entry.source);
       if (!fs.existsSync(path.join(sourceDir, '.cursor-plugin/plugin.json'))) {
@@ -342,6 +368,7 @@ if (fs.existsSync(marketplacePath)) {
       if (String(entry.source).includes('./') || entry.source === '.') {
         fail('marketplace.json: use bare source dir name (e.g. "agentstack"), not "." or "./…"');
       }
+      ok('marketplace.json: plugin entries match Cursor marketplace schema');
     }
     if (mp.metadata?.pluginRoot !== 'plugins') {
       warn('marketplace.json: metadata.pluginRoot should be "plugins" (Cursor 2.6+ multi-plugin layout)');

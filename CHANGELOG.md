@@ -7,6 +7,7 @@ All notable changes to the AgentStack Cursor plugin are documented here. Format:
 ### Fixed
 
 - Plugin CI: `audit-plugin-prose-leaks` (work-graph SKILL), stale-action scan (`showcase.catalog.*`, capability matrix `bots.staff_reply` copy).
+- GitHub / Add marketplace install: `.cursor-plugin/marketplace.json` plugin entries keep only Cursor schema fields (`name`, `source`, `description`). Version, logo, keywords, and related metadata stay in `plugin.json`; `category` moved there. `validate-plugin.mjs` now rejects extra marketplace entry fields.
 
 ## [0.4.27] - 2026-11-11
 
