@@ -1,7 +1,7 @@
 # AgentStack Cursor Plugin
 
 > Turn every Cursor agent into an AgentStack-native engineer.  
-> **v0.4.18** (gen3) · Plugin MCP Connect + Device Code · one MCP tool
+> **v0.5.0** (gen3) · Plugin MCP Connect + Device Code · one MCP tool
 
 **Maintainers:** do **not** bump `plugin.json` / `TARGET_VERSION` unless Lance explicitly orders a version bump (`повысь версию`). Features ship on the current string. Policy: `docs/plugins/PLUGIN_VERSION_POLICY.md` (monorepo; not shipped in marketplace bundle).
 
@@ -21,7 +21,7 @@ Do **not** point a Private marketplace at `file:///D:/...` unless Git is on **sy
 
 The plugin prints a short code, opens `https://agentstack.tech/activate`, and after you approve writes a scoped Bearer into `~/.cursor/mcp.json`. No copy-pasting API keys. (OAuth 2.1 Device Authorization Grant — RFC 8628.) Quick re-auth: `/agentstack-authorize`. New chats auto-open Activate when MCP is unsigned or the JWT has `service_caps=null` (`sessionStart --from-hook`).
 
-**MCP surface (0.4.18):**
+**MCP surface (0.5.0):**
 
 | What | Contract |
 |------|----------|
@@ -62,8 +62,8 @@ provided_plugins/cursor-plugin/
 │   ├── .cursor-plugin/plugin.json
 │   ├── mcp.json             # URL-only plugin MCP (Connect); no Bearer placeholder
 │   ├── rules/               # 10 .mdc (1 alwaysApply: agentstack-prefer)
-│   ├── skills/              # 31 skills (29 mirrored + backend + solana)
-│   ├── commands/            # 16 slash workflows
+│   ├── skills/              # 34 skills (including solana)
+│   ├── commands/            # 23 slash workflows
 │   ├── agents/              # 3 marketplace agents (+2 maintainer overlay)
 │   ├── hooks/               # lifecycle + policy scripts
 │   ├── lib/plugin-kernel/   # vendored Device Code + MCP helpers
