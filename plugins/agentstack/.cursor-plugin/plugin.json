@@ -29,6 +29,7 @@
     "agent",
     "boilerplate-free"
   ],
+  "category": "Productivity",
   "rules": "rules/",
   "skills": "skills/",
   "commands": "commands/",
