@@ -16,6 +16,8 @@ MCP is required for platform work. If a call returns `not_authenticated` or `una
 
 Do not call `mcp_auth`. Do not retry `auth.get_profile` on the same unsigned plugin channel. After `session_ready`, retry the original `agentstack.execute`.
 
+**Operator MCP batches:** always set `context.project_id` on `agentstack.execute` (JWT `auth_jwt_project_id` may differ from ecosystem default). Do not echo raw Bearer tokens in rules or skills. `docs_nav.*` is docs routing only — runtime tools use `discovery.*` / `agents.work_next`.
+
 Access posture is separate from the sign-in method. Default is **open** (`user_full` / Device Code `--scope-preset=full`). Pick a narrower preset only when the task must be locked down: `agents_autonomous_loop`, `mcp_read_only`, `agent_runner`, `commerce_bot`.
 
 Ongoing work: `skills/agentstack-work-graph/SKILL.md` (`agents.work_next`). One-shot domains: `skills/agentstack-backend/SKILL.md`.
