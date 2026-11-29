@@ -16,6 +16,16 @@ description: Use when the user asks where a feature lives in the UI, Discover hu
 
 Prompt **`agentstack_mcp_execute_hygiene`** · recipe **`mcp_operator_execute_hygiene_v1`**.
 
+## docs-nav vs MCP discovery (G-2)
+
+| Plane | Tool / API | Use for |
+|-------|------------|---------|
+| Repo doc tags & indexes | MCP `docs_nav.search` | Genetic tags, `AI_INDEX.md`, ADRs — **not** runtime actions |
+| Runtime capability routing | `discover/by_intent`, `discovery.list` / `describe` | What operators can **execute** on a project |
+| Compass playbooks | `guidance.*` | Guided UX paths — not catalog search |
+
+Default **project context** for plugin MCP: bind `context.project_id` to the tenant you are building (OAuth often lands on `1` first — override before writes).
+
 ## Decision matrix
 
 | User says | Prefer | Over |
@@ -23,6 +33,7 @@ Prompt **`agentstack_mcp_execute_hygiene`** · recipe **`mcp_operator_execute_hy
 | "where is X in the app" | `docs/plugins/UI_SURFACE_REGISTRY_FOR_AGENTS.md`, `PAGES_MAP.md` | Guessing `/dev/...` paths |
 | "guided onboarding" | Docs cookbook recipes (`/dev/docs/build`, etc.) | Inventing steps |
 | "what can this project do" | `GET /api/discovery/manifest.json` | Hard-coded nav |
+| "find MCP action for payments" | `discovery.search` / work graph packet | `docs_nav.search` alone |
 
 ## References
 
