@@ -30,7 +30,7 @@ description: Use when the user wants to publish a static site, deploy HTML or ZI
 | `module_not_resolved` prod only / dev green | Recipe **`mcp_hosting_build_fail_triage_v1`** · `workspace.files.list` **`prefix=src`** · journal vs stale `*-main` tree | Patch live `/s/` or blind `target=prod` |
 | `workspace.files.list` 422 `path` | Use **`prefix=`** (e.g. `src/adapters`) — `path` is legacy, coerced server-side | Repeat list with wrong param name |
 | `hosting.workspace.file.put` invalid `git_commit` | `git_commit=true` (default) · alias `git_auto_commit` | Omit commit when journal must update |
-| `journal_write_drift` on `hosting.git.commit_paths` | Workspace file changed since `file.put` without journal commit — **re-run** `hosting.workspace.file.put` → `hosting.git.commit_paths` → push `dev` → poll `hosting.site.build_status` with **`job_id`** | Blind push / skip commit |
+| `journal_write_drift` on `hosting.git.commit_paths` | Workspace changed since last `hosting.workspace.file.put` without journal commit — **re-run** `hosting.workspace.file.put` → `hosting.git.commit_paths` → push `dev` → poll `hosting.site.build_status` with **`job_id`** | Blind push / skip commit |
 
 Prompt **`agentstack_mcp_execute_hygiene`** · recipe **`mcp_operator_execute_hygiene_v1`** (describe / claim / batch guardrails).
 
