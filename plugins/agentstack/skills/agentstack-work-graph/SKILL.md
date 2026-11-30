@@ -13,6 +13,17 @@ Before claiming platform repair work (`project_id=1`): recipe **`mcp_platform_in
 
 Never call `discovery.describe` without `params.action`.
 
+## Read channel (`agentstack.read`)
+
+Use **`agentstack.read`** (not execute) for bootstrap KPIs and trust/analytics snapshots — same step shape, writes stay fail-closed. Recipe **`mcp_read_bootstrap`** / prompt `agentstack_read_bootstrap` with `continueOnError: true`.
+
+| Action | Notes |
+|--------|--------|
+| `analytics.platform_snapshot` | `_READ_ONLY` — allowed on read batches after W1 annotations fix |
+| `trust.check` | Pass **`agent_id`** from compact `work_next` / fleet (`ensure_agent` first if `no_compatible_agent`) |
+
+See repo `docs/AGENT_PROTOCOL.md` (execute vs read). CI: `npm run audit:read-bootstrap-annotations`.
+
 ## Loop
 
 1. No `project_id`: `agentstack_session_setup` only. Do not call `discovery.search`.
