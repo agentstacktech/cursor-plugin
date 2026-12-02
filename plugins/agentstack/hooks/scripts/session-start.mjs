@@ -262,7 +262,11 @@ async function main() {
   }
 
   const gateFinal = describeAgentstackAuthGate(cfg);
-  if (gateFinal.kind === 'null_caps' || gateFinal.kind === 'placeholder') {
+  if (
+    gateFinal.kind === 'null_caps' ||
+    gateFinal.kind === 'placeholder' ||
+    gateFinal.kind === 'expired_pat'
+  ) {
     try {
       const { resetPluginCacheMcpToOAuthOnly } = await import(
         '../../lib/plugin-kernel/pluginMcpRuntimeSync.mjs'

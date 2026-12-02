@@ -287,7 +287,10 @@ export function agentstackAuthHeaders(cfg) {
     return out;
   };
   if (bearer && isDeviceCodeMcpBearer(bearer)) {
-    return stampPid({ Authorization: `Bearer ${bearer}` });
+    const payload = decodeJwtPayload(bearer);
+    const bearerExpired =
+      typeof payload?.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000);
+    if (!bearerExpired) return stampPid({ Authorization: `Bearer ${bearer}` });
   }
   const apiKey = typeof h['X-API-Key'] === 'string' ? h['X-API-Key'].trim() : '';
   if (apiKey) {
@@ -357,7 +360,7 @@ export function pluginMcpOAuthError(cfg) {
  * Plugin MCP is OAuth URL-only; Device Code still writes ~/.cursor/mcp.json for hooks.
  *
  * @param {object|null} cfg
- * @returns {{ kind: 'unsigned'|'placeholder'|'null_caps'|'ok', additionalContext: string|null, authMode?: 'api_key'|'bearer_pat'|'bearer_other' }}
+ * @returns {{ kind: 'unsigned'|'placeholder'|'null_caps'|'expired_pat'|'ok', additionalContext: string|null, authMode?: 'api_key'|'bearer_pat'|'bearer_other' }}
  */
 export function describeAgentstackAuthGate(cfg) {
   const h = agentstackMcpHeaderBlock(cfg);
@@ -393,7 +396,29 @@ export function describeAgentstackAuthGate(cfg) {
         'Using X-API-Key for MCP. Remove stale Authorization Bearer (browser user_token) from mcp.json ' +
         'to avoid confusion — hooks prefer valid PAT Bearer when present.';
     }
+    if (
+      rawBearer &&
+      isDeviceCodeMcpBearer(rawBearer) &&
+      desc.expInSec !== null &&
+      desc.expInSec <= 0
+    ) {
+      additionalContext =
+        'The configured Device Code PAT has expired; hooks will use X-API-Key until you run ' +
+        `${AUTHORIZE_SLASH} to renew it.`;
+    }
     return { kind: 'ok', additionalContext, authMode: 'api_key' };
+  }
+  if (
+    rawBearer &&
+    isDeviceCodeMcpBearer(rawBearer) &&
+    desc.expInSec !== null &&
+    desc.expInSec <= 0
+  ) {
+    return {
+      kind: 'expired_pat',
+      additionalContext:
+        `AgentStack Device Code PAT has expired. Run ${AUTHORIZE_SLASH} and approve the browser prompt, then Reload Window.`,
+    };
   }
   if (rawBearer) {
     if (desc.jwtType === 'user_token' || desc.jwtType === 'oauth_access_token') {
@@ -426,7 +451,7 @@ export function describeAgentstackAuthGate(cfg) {
  */
 export function gateNeedsDeviceLogin(kind, { includeUnsigned = false } = {}) {
   if (kind === 'unsigned') return includeUnsigned;
-  return kind === 'placeholder' || kind === 'null_caps';
+  return kind === 'placeholder' || kind === 'null_caps' || kind === 'expired_pat';
 }
 
 /**
