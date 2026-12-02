@@ -19,7 +19,7 @@ assert.equal(
 );
 assert.equal(
   batchNeedsSemanticAnchor([{ action: 'agents.work_next', params: { claim: true } }], {}),
-  false,
+  true,
 );
 const out = ensureBatchSemanticAnchor(
   { steps: [{ action: 'projects.create_project', params: {} }] },
