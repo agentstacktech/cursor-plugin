@@ -549,7 +549,6 @@
     "rag.ingest_job_status",
     "rag.memory_get",
     "rag.memory_search",
-    "rag.search",
     "rag.warm",
     "rbac.check_permission",
     "rbac.get_roles",

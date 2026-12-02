@@ -11,7 +11,7 @@ MCP is required for platform work. If a call returns `not_authenticated` or `una
 |--------|--------------------------------|
 | `existing_bearer` | `~/.cursor/mcp.json` already has Device Code or a PAT. Run `node provided_plugins/cursor-plugin/scripts/mcp-execute.mjs --project-id <pid> auth.get_profile`. |
 | `plugin_connect` | The human is in Cursor and the call must stay on `plugin-agentstack-*`. Ask them to click **Connect**, then Reload Window. |
-| `device_code` | No Bearer yet. Run `/agentstack-authorize`, then the `mcp-execute` probe. |
+| `device_code` | No Bearer yet. Give user https://agentstack.tech/activate — run `node …/mcp-auth-start.mjs --device-code` or `/agentstack-authorize`, then `mcp-execute` probe. |
 | `api_key` | A user PAT with `mcp_read` or `user_full` already exists. Put `X-API-Key` on `mcpServers.agentstack`. `service_cap_denied` means widen with `apikeys.create` preset `user_full`. |
 
 Do not call `mcp_auth`. Do not retry `auth.get_profile` on the same unsigned plugin channel. After `session_ready`, retry the original `agentstack.execute`.

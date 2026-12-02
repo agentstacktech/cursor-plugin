@@ -589,10 +589,38 @@ if (zeroToolsHints.length) {
 }
 
 console.log(`\nsummary: failed=${fails}`);
+
+let authPlaybookScenario = null;
+if (fails > 0 && fs.existsSync(MCP)) {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(MCP, 'utf8'));
+    const gate = describeAgentstackAuthGate(cfg);
+    const claims = describeAgentstackMcpAuth(cfg);
+    if (gate.kind !== 'ok') authPlaybookScenario = gate.kind === 'expired_pat' ? 'expired' : 'unsigned';
+    else if (claims.jwtType === 'user_api_key') authPlaybookScenario = 'dual_surface';
+  } catch {
+    authPlaybookScenario = 'unsigned';
+  }
+} else if (!fs.existsSync(MCP)) {
+  authPlaybookScenario = 'unsigned';
+}
+
+if (authPlaybookScenario) {
+  try {
+    const { printAgentAuthPlaybook } = await import('./lib/mcpAuthAgentPlaybook.mjs');
+    await printAgentAuthPlaybook({ scenario: authPlaybookScenario, baseUrl: BASE_URL });
+    console.log(
+      'Agent start Device Code: node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code',
+    );
+  } catch (e) {
+    warn(`auth playbook: ${e.message}`);
+  }
+}
+
 console.log(`
 Next (human):
   1. If $schema error: node scripts/refresh-cursor-runtime.mjs --fix && Reload Window
-  2. Reload Window — plugin MCP should appear; click Connect or /agentstack-authorize
+  2. Reload Window — plugin MCP should appear; click Connect (${BASE_URL}/mcp/connect) or /agentstack-authorize (${BASE_URL}/activate)
   3. Pin tenant X-Project-ID (not 1), then Reload Window
   4. /agentstack-status  (or /agentstack-diagnose)
 `);

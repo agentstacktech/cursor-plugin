@@ -7,6 +7,15 @@ description: Use FIRST when a project is bound and the task is ongoing work, a p
 
 Gene: `core.agents.work_graph.gen1`. One loop. Domain skills run only when `next_action` names them.
 
+## MCP auth before the loop (agents)
+
+1. `node provided_plugins/cursor-plugin/scripts/mcp-execute.mjs auth.get_profile` — need `session_ready`.
+2. If `not_authenticated` or plugin unsigned: give the user **https://agentstack.tech/mcp/connect** and **https://agentstack.tech/activate**.
+3. Start Device Code: `node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code`.
+4. Work Graph batches: `mcp-execute.mjs --project-id <pid> agents.work_next` (DUAL_SURFACE until Connect).
+
+Do not call `mcp_auth`. See `docs/operations/CURSOR_MCP_OPERATOR_AUTH_RUNBOOK.md`.
+
 ## Platform Phase 0 (reports ↔ bus ↔ WG)
 
 Before claiming platform repair work (`project_id=1`): recipe **`mcp_platform_intake_v1`** — intake snapshot lists `merged_actionable.suggested_report_ids` (not an MCP action) and `orphan_backlog`; prefer `diagnostics.reports.ingest_orphans` (`dry_run=true` first) when `orphan_count > 0`.

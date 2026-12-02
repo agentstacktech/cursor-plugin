@@ -296,6 +296,15 @@ async function main() {
     console.error(
       'No ~/.cursor/mcp.json — run /agentstack-authorize or click Connect on plugin AgentStack MCP.',
     );
+    try {
+      const { printAgentAuthPlaybook } = await import('./lib/mcpAuthAgentPlaybook.mjs');
+      await printAgentAuthPlaybook({ scenario: 'unsigned' });
+      console.error(
+        'Agent: node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code',
+      );
+    } catch {
+      /* playbook optional */
+    }
     process.exit(1);
   }
   if (help) printAuthHelpAndExit(cfg);
@@ -308,6 +317,15 @@ async function main() {
         auth: describeAgentstackMcpAuth(cfg),
       }),
     );
+    try {
+      const { printAgentAuthPlaybook } = await import('./lib/mcpAuthAgentPlaybook.mjs');
+      await printAgentAuthPlaybook({ scenario: gate.kind === 'expired_pat' ? 'expired' : 'unsigned' });
+      console.error(
+        'Agent: node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code',
+      );
+    } catch {
+      /* playbook optional */
+    }
     process.exit(1);
   }
   const authHeaders = agentstackAuthHeaders(cfg);
@@ -315,6 +333,12 @@ async function main() {
     console.error(
       'No Bearer in mcpServers.agentstack — /agentstack-authorize or plugin MCP Connect (G-A174).',
     );
+    try {
+      const { printAgentAuthPlaybook } = await import('./lib/mcpAuthAgentPlaybook.mjs');
+      await printAgentAuthPlaybook({ scenario: 'unsigned' });
+    } catch {
+      /* playbook optional */
+    }
     process.exit(1);
   }
   const batch = await loadBatch({

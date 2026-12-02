@@ -176,7 +176,8 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `session_user_required` | Personal or session-scoped home needs a signed-in operator user_id in MCP context (or principal_user_id on the tool). |
 | `permission_denied` | Project RBAC denied — rbac.check_permission, confirm membership, or dev-operator persona for platform substrate tools. |
 | `plan_graph_private` | Orchestrator graph is private — sign in (user_id in MCP context) or set orchestrator public_read; project API keys must include created_by user. |
-| `not_authenticated` | MCP is required. This channel has no operator session — authorize first (Connect on plugin AgentStack MCP or /agentstack-authorize). Confirm with mcp-execute.mjs auth.get_profile. Do not retry the unsigned plugin call and do not call mcp_auth. |
+| `not_authenticated` | MCP is required. This channel has no operator session — paste links for the user: https://agentstack.tech/mcp/connect (Connect + Reload) or https://agentstack.tech/activate (Device Code). Run node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code to start Device Code (opens browser). Confirm with mcp-execute.mjs auth.get_profile. Do not retry the unsigned plugin call and do not call mcp_auth. |
+| `dual_surface_unsigned_plugin` | mcp-execute Bearer is OK; plugin-agentstack-* needs Connect at https://agentstack.tech/mcp/connect — or keep mcp-execute for Work Graph. |
 | `relogin_required` | Session invalidated (deploy, eviction, or X-Session-Action: relogin_required) — re-authenticate: auth.get_profile or hosted remint; do not retry the same Bearer in a loop. |
 | `unauthorized` | Same as auth_required — OAuth Connect, Device Code, or Bearer from profile API key; then agentstack_session_setup and context.project_id. |
 | `auth_required` | Authenticate before work-graph spine — auth.get_profile → context.project_id → agents.work_next (not discovery.search). |
