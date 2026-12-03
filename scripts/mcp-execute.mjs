@@ -51,6 +51,7 @@ function loadEcosystemHubActions() {
 function usage() {
   console.error(`Usage:
   node scripts/mcp-execute.mjs <action> [key=value ...] [--params JSON]
+  node scripts/mcp-execute.mjs <action> [--json JSON]  (alias for --params)
   node scripts/mcp-execute.mjs --project-id <pid> <action> [key=value ...] [--params JSON | --params @file.json | --params-file path]
   node scripts/mcp-execute.mjs --project-id 1 --execution-intent direct --focus-node-id <id> agents.plan_claim --params '{...}'
   node scripts/mcp-execute.mjs --file batch.json
@@ -111,13 +112,21 @@ function coerceCliParamValue(raw, key = '') {
 }
 
 /** `agents.plan_get node_id=pl-abc detail=compact` — merges with --params JSON. */
+function paramsTokenIndex(rest) {
+  if (!Array.isArray(rest)) return -1;
+  const paramsIdx = rest.indexOf('--params');
+  const jsonIdx = rest.indexOf('--json');
+  if (paramsIdx >= 0) return paramsIdx;
+  return jsonIdx;
+}
+
 function parseKeyValueRestParams(rest, { paramsIdx = -1 } = {}) {
   const out = {};
   if (!Array.isArray(rest)) return out;
   let i = 0;
   while (i < rest.length) {
     const t = rest[i];
-    if (t === '--params') {
+    if (t === '--params' || t === '--json') {
       i += 2;
       continue;
     }
@@ -245,7 +254,7 @@ async function loadBatch({
     process.exit(2);
   }
   let params = {};
-  const paramsIdx = rest.indexOf('--params');
+  const paramsIdx = paramsTokenIndex(rest);
   if (paramsFile) {
     params = JSON.parse(await readFile(paramsFile, 'utf8'));
   } else if (paramsIdx >= 0) {
