@@ -25,5 +25,5 @@ Discover actions: `GET https://agentstack.tech/mcp/actions` or `/agentstack-capa
 ## Inbox, idempotency, batches (K-5)
 
 - **Staff inbox / delivery failures:** `integrations.inbox.*` + webhook intake — always pass stable `idempotency_key` on replay-safe writes.
-- **Recipe install:** one `integrations.install_recipe` per sync batch; follow with `integrations.list` read — not parallel duplicate installs.
+- **Recipe install:** one `integrations.install_recipe` per sync batch; follow with `integrations.list_connections` to confirm the created connection - not parallel duplicate installs.
 - **Batches:** group unrelated connector probes in one `agentstack.execute` with `stopOnError: false` only when reads are independent; never mix two recipe installs that target the same recipe id.

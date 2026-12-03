@@ -13,6 +13,30 @@ import { postAgentstackExecute, resolveMcpBaseUrl } from '../plugins/agentstack/
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 const __dir = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_OUT = join(__dir, '..', '..', '..', 'docs', '_generated', 'bus_intake_latest.json');
+const INTAKE_ACTION = 'bots.bus.inbox_operator_intake';
+const OPERATOR_HANDLES = ['cursor-ops', 'cursor-deploy'];
+
+function responseSteps(response) {
+  if (Array.isArray(response?.steps)) return response.steps;
+  if (Array.isArray(response?.data?.steps)) return response.data.steps;
+  return [];
+}
+
+function inboxActionNotFound(response) {
+  const inboxStep = responseSteps(response).find((step) => step?.id === 'inbox');
+  if (!inboxStep || inboxStep.action !== INTAKE_ACTION) return false;
+  const code = inboxStep.error_code || response?.failed_step_error_code || response?.error_code;
+  const action = response?.failed_step_action || inboxStep.action;
+  return code === 'action_not_found' && action === INTAKE_ACTION;
+}
+
+function batchCompleted(response) {
+  if (!response || response.ok === false || response.success === false || response.partial_success === true) {
+    return false;
+  }
+  const steps = responseSteps(response);
+  return steps.length > 0 && steps.every((step) => step?.status === 'success');
+}
 
 async function main() {
   const outArg = process.argv.find((a) => a.startsWith('--out='));
@@ -65,19 +89,69 @@ async function main() {
     ],
   };
   const raw = await postAgentstackExecute(baseUrl, headers, batch);
+  let fallbackExecute;
+  let fallbackError;
+  if (inboxActionNotFound(raw)) {
+    const fallbackBatch = {
+      context: { project_id: pid },
+      steps: [
+        ...OPERATOR_HANDLES.map((handle) => ({
+          id: `inbox-${handle}`,
+          action: 'bots.bus.inbox',
+          params: {
+            project_id: pid,
+            handle,
+            reply_for: handle,
+            reply_for_scope: 'pending',
+            include_messages: true,
+            limit: 15,
+            messages_limit: 10,
+          },
+        })),
+        {
+          id: 'reports',
+          action: 'diagnostics.reports.backlog_summary',
+          params: { project_id: pid, limit: 200 },
+        },
+        {
+          id: 'wg',
+          action: 'agents.work_next',
+          params: {
+            project_id: pid,
+            detail: 'compact',
+            include_execution_eligibility: true,
+            expand: ['orphan_backlog_top3'],
+          },
+        },
+      ],
+    };
+    try {
+      fallbackExecute = await postAgentstackExecute(baseUrl, headers, fallbackBatch);
+    } catch (err) {
+      fallbackError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  const collectionOk = fallbackExecute ? batchCompleted(fallbackExecute) : batchCompleted(raw);
   const payload = {
     polled_at: new Date().toISOString(),
     project_id: pid,
+    ok: collectionOk,
+    intake_fallback: fallbackExecute
+      ? { reason: 'action_not_found', handles: OPERATOR_HANDLES }
+      : undefined,
+    intake_fallback_error: fallbackError,
     handle_bind_checklist: [
       'bots.bus.handle.set binds slug to this MCP key — use handle=cursor-deploy in params',
       '@gpt REPORT traffic → reply_target cursor-ops (agentbus:cursor-ops); ack with handle=cursor-deploy',
       'Do not use bots.bus.inbox with only cursor-deploy on Phase 0',
     ],
     execute: raw,
+    fallback_execute: fallbackExecute,
   };
   await mkdir(dirname(out), { recursive: true });
   await writeFile(out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  console.log(JSON.stringify({ ok: true, out }, null, 2));
+  console.log(JSON.stringify({ ok: collectionOk, out }, null, 2));
+  if (!collectionOk) process.exitCode = 1;
 }
 
 main().catch((err) => {
