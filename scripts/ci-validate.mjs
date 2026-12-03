@@ -57,6 +57,7 @@ function run(label, args) {
 
 console.log(`CI validate — root: ${ROOT}`);
 assertStandaloneImports();
+run('audit-plugin-prose-leaks', ['scripts/audit-plugin-prose-leaks.mjs']);
 for (const [label, args] of STEPS) {
   run(label, args);
 }
