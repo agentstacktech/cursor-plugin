@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Operator bus intake — conversations + handle binding checklist → docs/_generated/bus_intake_latest.json pattern.
+ * Operator bus intake — conversations + backlog + work_next → docs/_generated/bus_intake_latest.json pattern.
  * Requires Device Code Bearer in ~/.cursor/mcp.json (same as mcp-execute.mjs).
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -38,10 +38,30 @@ async function main() {
       { id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } },
       {
         id: 'inbox',
-        action: 'bots.bus.inbox',
-        params: { project_id: pid, reply_for: 'cursor-deploy', limit: 15 },
+        action: 'bots.bus.inbox_operator_intake',
+        params: {
+          project_id: pid,
+          reply_for_scope: 'pending',
+          include_messages: true,
+          limit: 15,
+          messages_limit: 10,
+        },
       },
-      { id: 'wg', action: 'agents.work_next', params: { project_id: pid } },
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        params: { project_id: pid, limit: 200 },
+      },
+      {
+        id: 'wg',
+        action: 'agents.work_next',
+        params: {
+          project_id: pid,
+          detail: 'compact',
+          include_execution_eligibility: true,
+          expand: ['orphan_backlog_top3'],
+        },
+      },
     ],
   };
   const raw = await postAgentstackExecute(baseUrl, headers, batch);
@@ -49,8 +69,9 @@ async function main() {
     polled_at: new Date().toISOString(),
     project_id: pid,
     handle_bind_checklist: [
-      'bots.bus.handle.set requires handle + credential binding (not agent_id alone)',
-      'channel agentbus:cursor-ops for cursor-deploy',
+      'bots.bus.handle.set binds slug to this MCP key — use handle=cursor-deploy in params',
+      '@gpt REPORT traffic → reply_target cursor-ops (agentbus:cursor-ops); ack with handle=cursor-deploy',
+      'Do not use bots.bus.inbox with only cursor-deploy on Phase 0',
     ],
     execute: raw,
   };
