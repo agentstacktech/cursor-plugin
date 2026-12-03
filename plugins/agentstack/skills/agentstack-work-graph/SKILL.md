@@ -14,7 +14,7 @@ Gene: `core.agents.work_graph.gen1`. One loop. Domain skills run only when `next
 3. Start Device Code: `node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code`.
 4. Work Graph batches: `mcp-execute.mjs --project-id <pid> agents.work_next` (DUAL_SURFACE until Connect).
 
-Do not call `mcp_auth`. See `docs/operations/CURSOR_MCP_OPERATOR_AUTH_RUNBOOK.md`.
+Do not call `mcp_auth`. Operator auth: [MCP Connect](https://agentstack.tech/mcp/connect) · [Device Code](https://agentstack.tech/activate) · `/agentstack-authorize` · `mcp-execute.mjs auth.get_profile`.
 
 ## Platform Phase 0 (reports ↔ bus ↔ WG)
 
