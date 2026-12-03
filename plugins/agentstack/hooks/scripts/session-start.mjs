@@ -14,7 +14,10 @@ import {
 } from '../../lib/plugin-kernel/mcpActionsCatalog.mjs';
 import {
   applyAgentstackMcpBearer,
+  applyAgentstackMirrorBearer,
   agentstackAuthHeaders,
+  isCursorMirrorBearer,
+  isDeviceCodeMcpBearer,
   normalizeAgentstackMcpConfig,
   decodeJwtPayload,
   describeAgentstackAuthGate,
@@ -43,6 +46,7 @@ const CURSOR_DIR = join(homedir(), '.cursor');
 const MCP_PATH = join(CURSOR_DIR, 'mcp.json');
 const REFRESH_PATH = join(CURSOR_DIR, 'agentstack-refresh');
 const REFRESH_BUFFER_SECONDS = 120;
+const OAUTH_REFRESH_BUFFER_SECONDS = 45 * 60;
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FROM_HOOK = process.argv.includes('--from-hook');
 const AUTO_LOGIN_OFF = process.env.AGENTSTACK_DISABLE_AUTO_LOGIN === '1';
@@ -71,7 +75,14 @@ async function writeMcpFile(cfg) {
 
 async function writeMcp(cfg, accessToken) {
   const pinned = await readPinnedTenantProjectId(CURSOR_DIR);
-  applyAgentstackMcpBearer(cfg, { accessToken, baseUrl: BASE_URL, projectId: pinned });
+  const token = String(accessToken || '').trim();
+  if (isDeviceCodeMcpBearer(token)) {
+    applyAgentstackMcpBearer(cfg, { accessToken: token, baseUrl: BASE_URL, projectId: pinned });
+  } else if (isCursorMirrorBearer(token)) {
+    applyAgentstackMirrorBearer(cfg, { accessToken: token, baseUrl: BASE_URL, projectId: pinned });
+  } else {
+    throw new Error('writeMcp: unsupported access token shape');
+  }
   await writeMcpFile(cfg);
   await syncPluginRuntimeMcpBearerFromUser({ baseUrl: BASE_URL }).catch(() => null);
 }
@@ -165,15 +176,9 @@ async function maybeRotateBearer(cfg) {
   if (typeof payload.exp !== 'number') return null;
 
   const secondsLeft = payload.exp - Math.floor(Date.now() / 1000);
-  if (secondsLeft > REFRESH_BUFFER_SECONDS) return null;
-
-  // Plugin Connect (oauth_access_token): Cursor refreshes via /mcp/.well-known/oauth-token.
-  if (jwtType === 'oauth_access_token') {
-    return (
-      'AgentStack plugin MCP Bearer is near expiry. Click Connect on the plugin AgentStack MCP ' +
-      '(G-A174) or Reload Window — Device Code refresh file does not apply to Connect tokens.'
-    );
-  }
+  const refreshBuffer =
+    jwtType === 'oauth_access_token' ? OAUTH_REFRESH_BUFFER_SECONDS : REFRESH_BUFFER_SECONDS;
+  if (secondsLeft > refreshBuffer) return null;
 
   let refreshToken = null;
   try {
@@ -184,6 +189,12 @@ async function maybeRotateBearer(cfg) {
 
   if (!refreshToken) {
     log(`Bearer is near expiry and no refresh token is stored. Run ${AUTHORIZE_SLASH}.`);
+    if (jwtType === 'oauth_access_token') {
+      return (
+        'reconnect_soon=true — OAuth access token near expiry and no ~/.cursor/agentstack-refresh. ' +
+        'Click Connect on plugin AgentStack MCP (G-A174) or run /agentstack-authorize.'
+      );
+    }
     return `AgentStack Bearer is near expiry with no refresh token. Run ${AUTHORIZE_SLASH}.`;
   }
 

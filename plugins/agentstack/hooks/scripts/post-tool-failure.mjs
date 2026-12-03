@@ -114,6 +114,9 @@ async function main() {
     console.error(`[agentstack] ${recoveryLine}`);
   }
   if (errorCode === 'not_authenticated') {
+    console.error(
+      '[agentstack] reconnect_required=true — https://agentstack.tech/mcp/connect or /agentstack-authorize then Reload Window',
+    );
     const syncHint = recoveryHintForCode('dual_surface_bearer_sync');
     if (syncHint) console.error(`[agentstack] ${syncHint}`);
   } else if (authTrap) {

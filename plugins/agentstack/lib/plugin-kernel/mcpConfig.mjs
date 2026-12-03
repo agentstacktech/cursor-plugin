@@ -236,6 +236,30 @@ export function isCursorMirrorBearer(accessToken) {
   return isDeviceCodeMcpBearer(raw);
 }
 
+/**
+ * Write a mirrorable JWT (Connect oauth_access_token or browser user_token) into ~/.cursor/mcp.json.
+ * Device Code PATs must use {@link applyAgentstackMcpBearer}.
+ */
+export function applyAgentstackMirrorBearer(cfg, { accessToken, baseUrl, projectId } = {}) {
+  const raw = String(accessToken || '').trim();
+  if (!isCursorMirrorBearer(raw)) {
+    throw new Error('applyAgentstackMirrorBearer requires oauth_access_token, user_token, or Device Code PAT');
+  }
+  const root = cfg && typeof cfg === 'object' ? cfg : {};
+  root.mcpServers = root.mcpServers || {};
+  const existing = root.mcpServers.agentstack || {};
+  const prevHeaders = existing.headers && typeof existing.headers === 'object' ? existing.headers : {};
+  const headers = {
+    ...prevHeaders,
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${raw}`,
+  };
+  delete headers['X-API-Key'];
+  stampAgentstackProjectHeader(headers, resolveAgentstackProjectPin(prevHeaders, projectId));
+  root.mcpServers.agentstack = leanAgentstackServer(existing, { baseUrl, headers });
+  return root;
+}
+
 export function applyAgentstackMcpBearer(cfg, { accessToken, baseUrl, projectId } = {}) {
   if (!isDeviceCodeMcpBearer(accessToken)) {
     throw new Error(
@@ -486,12 +510,25 @@ function peekJwtPayload(bearer) {
 export function bearerExpWarn(auth) {
   if (!auth?.expInSec && auth?.expInSec !== 0) return null;
   if (auth.expInSec < 0) {
-    return { level: 'error', message: 'Bearer expired — Connect on plugin MCP or /agentstack-authorize' };
+    return {
+      level: 'error',
+      reconnectRequired: true,
+      message:
+        'reconnect_required=true — Bearer expired. Connect https://agentstack.tech/mcp/connect or /agentstack-authorize',
+    };
   }
   if (auth.expInSec < 600) {
     return {
       level: 'warn',
-      message: `Bearer expires in ${Math.round(auth.expInSec / 60)}m — Connect on plugin MCP before it lapses`,
+      reconnectRequired: true,
+      message: `reconnect_soon=true — Bearer expires in ${Math.round(auth.expInSec / 60)}m. Connect on plugin MCP (G-A174) or Reload Window`,
+    };
+  }
+  if (auth.expInSec < 45 * 60) {
+    return {
+      level: 'info',
+      reconnectRequired: false,
+      message: `auth_expiring_soon — Bearer expires in ${Math.round(auth.expInSec / 60)}m (session-start will try refresh_token when stored)`,
     };
   }
   return null;
