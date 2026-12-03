@@ -35,7 +35,16 @@ function batchCompleted(response) {
     return false;
   }
   const steps = responseSteps(response);
-  return steps.length > 0 && steps.every((step) => step?.status === 'success');
+  if (steps.length === 0 || !steps.every((step) => step?.status === 'success')) return false;
+  return steps.every((step) => {
+    if (step?.action !== INTAKE_ACTION) return true;
+    const result = step?.result;
+    const payload = result?.data && typeof result.data === 'object' ? result.data : result;
+    const pollStatus = payload?.poll_status;
+    if (typeof pollStatus === 'string') return pollStatus === 'complete';
+    const rows = payload?.by_handle;
+    return Array.isArray(rows) && rows.length > 0 && rows.every((row) => row?.ok === true);
+  });
 }
 
 async function main() {
@@ -70,6 +79,11 @@ async function main() {
           limit: 15,
           messages_limit: 10,
         },
+      },
+      {
+        id: 'plan',
+        action: 'agents.plan_get',
+        params: { project_id: pid, detail: 'compact', limit: 1 },
       },
       {
         id: 'reports',
@@ -108,6 +122,11 @@ async function main() {
             messages_limit: 10,
           },
         })),
+        {
+          id: 'plan',
+          action: 'agents.plan_get',
+          params: { project_id: pid, detail: 'compact', limit: 1 },
+        },
         {
           id: 'reports',
           action: 'diagnostics.reports.backlog_summary',
