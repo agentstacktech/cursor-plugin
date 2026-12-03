@@ -4,7 +4,7 @@
  * Requires Device Code Bearer in ~/.cursor/mcp.json (same as mcp-execute.mjs).
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { agentstackAuthHeaders, describeAgentstackAuthGate } from '../plugins/agentstack/lib/plugin-kernel/mcpConfig.mjs';
@@ -30,21 +30,27 @@ function inboxActionNotFound(response) {
   return code === 'action_not_found' && action === INTAKE_ACTION;
 }
 
-function batchCompleted(response) {
+export function batchCompleted(response) {
   if (!response || response.ok === false || response.success === false || response.partial_success === true) {
     return false;
   }
   const steps = responseSteps(response);
   if (steps.length === 0 || !steps.every((step) => step?.status === 'success')) return false;
-  return steps.every((step) => {
-    if (step?.action !== INTAKE_ACTION) return true;
-    const result = step?.result;
-    const payload = result?.data && typeof result.data === 'object' ? result.data : result;
-    const pollStatus = payload?.poll_status;
-    if (typeof pollStatus === 'string') return pollStatus === 'complete';
-    const rows = payload?.by_handle;
-    return Array.isArray(rows) && rows.length > 0 && rows.every((row) => row?.ok === true);
-  });
+  const inboxStep = steps.find((step) => step?.id === 'inbox' && step?.action === INTAKE_ACTION);
+  if (!inboxStep) return false;
+  const result = inboxStep.result;
+  const payload = result?.data && typeof result.data === 'object' ? result.data : result;
+  if (!payload || typeof payload !== 'object') return false;
+  if (typeof payload.poll_status === 'string') {
+    return payload.poll_status === 'complete' && payload.unacked_inbound_count_complete === true;
+  }
+
+  // Legacy payloads may omit poll_status, but they are complete only when each
+  // mailbox explicitly reports an authoritative count. Unknown counts fail closed.
+  const rows = payload.by_handle;
+  return Array.isArray(rows)
+    && rows.length > 0
+    && rows.every((row) => row?.ok === true && row?.unacked_count_complete === true);
 }
 
 async function main() {
@@ -173,7 +179,9 @@ async function main() {
   if (!collectionOk) process.exitCode = 1;
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
