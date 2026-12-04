@@ -12,7 +12,7 @@ Gene: `core.agents.work_graph.gen1`. One loop. Domain skills run only when `next
 1. `npm run mcp:op -- profile` (or `mcp-execute.mjs auth.get_profile`) — need `session_ready`.
 2. If `not_authenticated` or plugin unsigned: give the user **https://agentstack.tech/mcp/connect** and **https://agentstack.tech/activate**.
 3. Start Device Code: `node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code`.
-4. Work Graph polls: `npm run mcp:op -- work-next` or `npm run mcp:exec -- --project-id <pid> --compact agents.work_next detail=compact` (DUAL_SURFACE until Connect). Wave reports: `npm run mcp:op -- notify telegram|cursor-ops --text-file ./report.md`.
+4. Work Graph polls: `npm run mcp:op -- work-next` or `npm run mcp:exec -- --project-id <pid> --compact agents.work_next detail=compact` (DUAL_SURFACE until Connect). Optional ranked choice list: `candidate_count=1..20` on the same poll (e.g. `mcp:exec … agents.work_next candidate_count=10`) — **`work_candidates`** is additive; **still execute `next_action` only** unless you explicitly `agents.plan_claim` with `node_ids` from a candidate’s `claim_params`. Wave reports: `npm run mcp:op -- notify telegram|cursor-ops --text-file ./report.md`.
 
 Do not call `mcp_auth`. Operator auth: [MCP Connect](https://agentstack.tech/mcp/connect) · [Device Code](https://agentstack.tech/activate) · `/agentstack-authorize` · `mcp-execute.mjs auth.get_profile`.
 
