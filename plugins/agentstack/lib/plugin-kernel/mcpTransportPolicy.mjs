@@ -4,8 +4,16 @@
 
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
+function retry500Enabled() {
+  const v = String(process.env.AGENTSTACK_MCP_RETRY_500 || '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
 export function isRetryableMcpHttpStatus(status) {
-  return RETRYABLE.has(Number(status));
+  const n = Number(status);
+  if (RETRYABLE.has(n)) return true;
+  if (n === 500 && retry500Enabled()) return true;
+  return false;
 }
 
 export function retryDelayMs(res, attempt) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { batchCompleted } from './cursor_bus_intake.mjs';
+import { batchCompleted } from './lib/mcpIntakeContract.mjs';
 
 function responseFor(payload) {
   return {

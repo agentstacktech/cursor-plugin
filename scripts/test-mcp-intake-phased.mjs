@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  intakeMaxHttpAttempts,
+  intakeTailStepTimeoutMs,
+  intakeTotalTimeoutMs,
+  mergeExecuteViews,
+  removeStaleIntakeLockIfNeeded,
+} from './lib/mcpIntakePhased.mjs';
+import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
+
+test('intake total deadline default is 3 minutes not 7', () => {
+  const prev = process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
+  delete process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
+  assert.equal(intakeTotalTimeoutMs(), 180_000);
+  if (prev !== undefined) process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS = prev;
+});
+
+test('intake total deadline and HTTP attempts are bounded', () => {
+  assert.ok(intakeTotalTimeoutMs() >= 120_000);
+  assert.ok(intakeTotalTimeoutMs() <= 900_000);
+  assert.ok(intakeMaxHttpAttempts() >= 1 && intakeMaxHttpAttempts() <= 4);
+});
+
+test('tail step timeouts are bounded per step', () => {
+  assert.equal(intakeTailStepTimeoutMs('plan'), 30_000);
+  assert.equal(intakeTailStepTimeoutMs('reports'), 45_000);
+  assert.equal(intakeTailStepTimeoutMs('wg'), 120_000);
+});
+
+test('batchTimeoutMs uses heaviest step in batch', () => {
+  const ms = batchTimeoutMs({
+    steps: [
+      { action: 'auth.get_profile' },
+      { action: 'agents.work_next' },
+    ],
+  });
+  assert.ok(ms >= 120_000);
+});
+
+test('stale intake lock helper is exported', () => {
+  assert.equal(typeof removeStaleIntakeLockIfNeeded, 'function');
+});
+
+test('mergeExecuteViews marks partial when any step errors', () => {
+  const merged = mergeExecuteViews([
+    { ok: true, steps: [{ id: 'plan', status: 'success' }] },
+    {
+      ok: false,
+      steps: [{ id: 'wg', status: 'error', error_code: 'client_timeout' }],
+    },
+  ]);
+  assert.equal(merged.ok, false);
+  assert.equal(merged.partial_success, true);
+  assert.equal(merged.steps.length, 2);
+});

@@ -1,0 +1,47 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { agentstackAuthHeaders, describeAgentstackAuthGate } from '../../plugins/agentstack/lib/plugin-kernel/mcpConfig.mjs';
+import {
+  postAgentstackExecute,
+  postAgentstackRead,
+  resolveMcpBaseUrl,
+} from '../../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs';
+import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
+import { batchTimeoutMs } from './mcpOpTimeout.mjs';
+
+const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
+
+export async function loadOperatorSession() {
+  let cfg;
+  try {
+    cfg = JSON.parse(await readFile(MCP_PATH, 'utf8'));
+  } catch {
+    throw new Error('No ~/.cursor/mcp.json — /agentstack-authorize or plugin Connect');
+  }
+  const gate = describeAgentstackAuthGate(cfg);
+  const headers = agentstackAuthHeaders(cfg);
+  if (gate.kind !== 'ok' || !headers) {
+    throw new Error('MCP auth not ready — auth.get_profile or mcp-auth-start --device-code');
+  }
+  return {
+    cfg,
+    headers,
+    baseUrl: resolveMcpBaseUrl(cfg),
+  };
+}
+
+/** @param {{ timeoutMs?: number }} [opts] */
+export async function executeBatch(batch, opts = {}) {
+  const { headers, baseUrl } = await loadOperatorSession();
+  const anchored = ensureDirectExecutionIntent(batch);
+  const timeoutMs = opts.timeoutMs ?? batchTimeoutMs(anchored);
+  return postAgentstackExecute(baseUrl, headers, anchored, { ...opts, timeoutMs });
+}
+
+/** Read/evaluate channel — agentstack.read (fail-closed writes). */
+export async function executeReadBatch(batch, opts = {}) {
+  const { headers, baseUrl } = await loadOperatorSession();
+  const timeoutMs = opts.timeoutMs ?? batchTimeoutMs(batch);
+  return postAgentstackRead(baseUrl, headers, batch, { ...opts, timeoutMs });
+}

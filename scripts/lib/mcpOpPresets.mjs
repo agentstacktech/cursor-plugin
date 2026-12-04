@@ -1,0 +1,149 @@
+/**
+ * In-memory MCP batches for operator CLI — no deploy/logs/*.json required.
+ * Gene: repo.plugins.hooks.contract.gen1 · shared.diagnostics.report_ingest.gen1
+ */
+
+import {
+  compactPlanGetParams,
+  compactWorkNextParams,
+} from './mcpWgPresets.mjs';
+
+export const OPERATOR_HANDLES = ['cursor-ops', 'cursor-deploy'];
+
+const INBOX_PARAMS = {
+  reply_for_scope: 'pending',
+  include_messages: true,
+  limit: 8,
+  messages_limit: 5,
+};
+
+function intakeOptions(goal) {
+  return { stopOnError: true, goal };
+}
+
+/** @param {number} pid */
+export function platformIntakeWhoamiBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake whoami'),
+    steps: [{ id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } }],
+  };
+}
+
+/** @param {number} pid */
+export function platformIntakeInboxBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake inbox'),
+    steps: [
+      {
+        id: 'inbox',
+        action: 'bots.bus.inbox_operator_intake',
+        params: { project_id: pid, ...INBOX_PARAMS },
+      },
+    ],
+  };
+}
+
+/** Plan + backlog + work_next (after inbox or skip). */
+export function platformIntakeTailBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake tail'),
+    steps: [
+      {
+        id: 'plan',
+        action: 'agents.plan_get',
+        params: compactPlanGetParams(pid),
+      },
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        params: { project_id: pid, limit: 200 },
+      },
+      {
+        id: 'wg',
+        action: 'agents.work_next',
+        params: compactWorkNextParams(pid),
+      },
+    ],
+  };
+}
+
+function legacyInboxFallbackSteps(pid) {
+  return OPERATOR_HANDLES.map((handle) => ({
+    id: `inbox-${handle}`,
+    action: 'bots.bus.inbox',
+    params: {
+      project_id: pid,
+      handle,
+      reply_for: handle,
+      reply_for_scope: 'pending',
+      include_messages: true,
+      ...INBOX_PARAMS,
+    },
+  }));
+}
+
+/** Inbox-only fallback when inbox_operator_intake missing (phased intake). */
+export function platformInboxFallbackBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake inbox fallback'),
+    steps: legacyInboxFallbackSteps(pid),
+  };
+}
+
+/** Fallback when inbox_operator_intake missing on prod image (legacy monolithic intake). */
+export function platformIntakeFallbackBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake fallback'),
+    steps: [
+      ...legacyInboxFallbackSteps(pid),
+      ...platformIntakeTailBatch(pid).steps,
+    ],
+  };
+}
+
+/**
+ * Parse `action key=value` tokens into one batch step.
+ * @param {string[]} tokens — e.g. ['agents.work_next', 'detail=compact', 'limit=5']
+ */
+export function stepFromCliTokens(tokens) {
+  if (!tokens?.length) return null;
+  const action = tokens[0];
+  if (!action?.includes('.')) return null;
+  const params = {};
+  for (let i = 1; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (!t || t.startsWith('--')) continue;
+    const eq = t.indexOf('=');
+    if (eq <= 0) continue;
+    const key = t.slice(0, eq).trim();
+    const raw = t.slice(eq + 1);
+    params[key] = coerceScalar(raw);
+  }
+  return { id: action.replace(/\./g, '_'), action, params };
+}
+
+function coerceScalar(raw) {
+  const v = String(raw ?? '').trim();
+  if (v === 'true' || v === '1') return true;
+  if (v === 'false' || v === '0') return false;
+  if (/^-?\d+$/.test(v)) {
+    const n = Number(v);
+    if (Number.isSafeInteger(n)) return n;
+  }
+  if (
+    (v.startsWith('{') && v.endsWith('}')) ||
+    (v.startsWith('[') && v.endsWith(']'))
+  ) {
+    try {
+      return JSON.parse(v);
+    } catch {
+      /* fall through */
+    }
+  }
+  return v;
+}

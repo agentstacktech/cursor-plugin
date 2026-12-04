@@ -1,0 +1,232 @@
+/**
+ * Token-saving summaries of agentstack.execute step payloads.
+ * Failed-step hoisting: extractFailedStepMeta (SDK parseMcpExecuteUiOutcome parity).
+ */
+import { extractFailedStepMeta } from './mcpOpUiOutcome.mjs';
+
+export function stepResultData(step) {
+  const r = step?.result;
+  if (r?.data && typeof r.data === 'object') return r.data;
+  if (r && typeof r === 'object') return r;
+  return step?.data;
+}
+
+function stepData(step) {
+  return stepResultData(step);
+}
+
+function pick(obj, keys) {
+  const out = {};
+  if (!obj || typeof obj !== 'object') return out;
+  for (const k of keys) {
+    if (obj[k] !== undefined) out[k] = obj[k];
+  }
+  return out;
+}
+
+function inboxSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  if (typeof data.poll_status === 'string') {
+    return {
+      poll_status: data.poll_status,
+      unacked_complete: data.unacked_inbound_count_complete,
+      total_unacked: data.total_unacked_inbound,
+      by_handle: Array.isArray(data.by_handle)
+        ? data.by_handle.map((h) => ({
+            handle: h.handle,
+            unacked: h.unacked_count,
+            ok: h.ok,
+          }))
+        : undefined,
+    };
+  }
+  if (Array.isArray(data.by_handle)) {
+    return {
+      by_handle: data.by_handle.map((h) => ({
+        handle: h.handle,
+        unacked: h.unacked_count,
+        ok: h.ok,
+      })),
+    };
+  }
+  return pick(data, ['unacked_count', 'messages', 'handle']);
+}
+
+function workNextSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const packet = data.packet || data;
+  return {
+    state: data.state ?? packet.state,
+    reason: data.reason ?? packet.reason,
+    node_id: data.focus_node_id ?? packet.focus_node_id ?? data.node_id,
+    next_action: packet.next_action?.action ?? data.next_action?.action,
+    fleet_skipped: data.fleet_skipped ?? packet.fleet_skipped,
+    orphan_backlog_top3: data.expand?.orphan_backlog_top3 ?? data.orphan_backlog_top3,
+  };
+}
+
+function backlogSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  return {
+    orphan_count: data.orphan_count,
+    open_count: data.open_count,
+    cache_hit: data.cache_meta?.hit,
+    top_orphan_ids: Array.isArray(data.orphan_reports)
+      ? data.orphan_reports.slice(0, 5).map((r) => r.id || r.report_id)
+      : undefined,
+  };
+}
+
+function hostingGitSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  return pick(data, [
+    'bucket_id',
+    'last_build_status',
+    'active_job',
+    'live_dev_sha',
+    'live_prod_sha',
+    'can_promote',
+    'last_job_id',
+  ]);
+}
+
+const BY_ACTION = {
+  'bots.bus.inbox_operator_intake': inboxSummary,
+  'bots.bus.inbox': (data) => inboxSummary(data),
+  'bots.bus.reply': (data) =>
+    pick(data, ['message_id', 'provider_message_id', 'conversation_id', 'dry_run']),
+  'bots.bus.ask': (data) =>
+    pick(data, ['message_id', 'provider_message_id', 'conversation_id', 'dry_run']),
+  'bots.bus.send': (data) =>
+    pick(data, ['message_id', 'job_id', 'conversation_id', 'dry_run']),
+  'agents.work_next': workNextSummary,
+  'agents.plan_get': (data) =>
+    pick(data, [
+      'revision',
+      'content_hash',
+      'home',
+      'scope',
+      'shape',
+      'summary',
+      'graph_empty_reason',
+      'node_id',
+    ]),
+  'agents.plan_claim': (data) =>
+    pick(data, ['claimed', 'revision', 'wip_full', 'error_code', 'skipped']),
+  'agents.plan_patch': (data) =>
+    pick(data, ['revision', 'content_hash', 'applied', 'ops_applied']),
+  'agents.plan_apply_proposal': (data) =>
+    pick(data, ['revision', 'applied', 'proposal_id']),
+  'diagnostics.reports.backlog_summary': backlogSummary,
+  'hosting.git.status': hostingGitSummary,
+  'hosting.journal.job_status': (data) =>
+    pick(data, ['job_id', 'status', 'target', 'built_from_sha', 'error']),
+};
+
+function collapsedDataSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  if (data.profile && typeof data.profile === 'object') {
+    const p = data.profile;
+    const surface = p.auth_surface && typeof p.auth_surface === 'object' ? p.auth_surface : {};
+    return {
+      kind: 'auth.profile',
+      user_id: p.user_id,
+      project_id: p.project_id,
+      role: p.role,
+      session_ready: surface.session_ready,
+      can_execute_mutation: surface.can_execute_mutation,
+    };
+  }
+  if (data.state !== undefined || data.packet) {
+    return { kind: 'agents.work_next', ...workNextSummary(data) };
+  }
+  if (data.orphan_count !== undefined) {
+    return { kind: 'diagnostics.backlog', ...backlogSummary(data) };
+  }
+  return { keys: Object.keys(data).slice(0, 16) };
+}
+
+/**
+ * @param {object} executeResponse — full execute envelope
+ * @param {{ full?: boolean }} opts
+ */
+export function compactExecuteSummary(executeResponse, opts = {}) {
+  if (opts.full) return executeResponse;
+  const steps = executeResponse?.data?.steps ?? executeResponse?.steps ?? [];
+  const envelopeOk =
+    executeResponse?.ok !== false &&
+    executeResponse?.success !== false &&
+    !executeResponse?.partial_success;
+
+  if (!steps || steps.length === 0) {
+    if (envelopeOk) {
+      const data = executeResponse?.data;
+      if (data && typeof data === 'object' && !Array.isArray(data.steps)) {
+        return {
+          ok: true,
+          collapsed: true,
+          summary: collapsedDataSummary(data),
+        };
+      }
+    }
+    const failedAction = executeResponse?.failed_step_action;
+    const row = {
+      ok: false,
+      error_code: executeResponse?.failed_step_error_code ?? executeResponse?.error_code,
+      error: executeResponse?.error ?? executeResponse?.message,
+      failed_step_action: failedAction,
+      failed_step_index: executeResponse?.failed_step_index,
+      partial_success: executeResponse?.partial_success,
+    };
+    const code = String(row.error_code || '').toLowerCase();
+    if (
+      failedAction &&
+      (code === 'client_timeout' || /timeout|aborted/i.test(String(row.error || '')))
+    ) {
+      row.retry_hint = `npm run mcp:exec -- --project-id 1 --compact ${failedAction}`;
+    }
+    return row;
+  }
+
+  const ok =
+    envelopeOk &&
+    steps.length > 0 &&
+    steps.every((s) => String(s?.status || '').toLowerCase() === 'success');
+
+  const compactSteps = steps.map((step) => {
+    const base = {
+      id: step.id,
+      action: step.action,
+      ok: String(step.status || '').toLowerCase() === 'success',
+    };
+    if (!base.ok) {
+      const row = {
+        ...base,
+        error_code: step.error_code,
+        error:
+          (step.error_message || step.error || '').toString().slice(0, 240) ||
+          step.error,
+      };
+      if (step.error_code === 'client_timeout' && step.action) {
+        row.retry_hint = `npm run mcp:exec -- --project-id 1 --compact ${step.action}`;
+      }
+      return row;
+    }
+    const data = stepData(step);
+    const fn = BY_ACTION[step.action];
+    return { ...base, summary: fn ? fn(data) : { keys: data ? Object.keys(data).slice(0, 12) : [] } };
+  });
+
+  const failedMeta = extractFailedStepMeta(executeResponse);
+  return {
+    ok,
+    partial_success: executeResponse?.partial_success,
+    failed_step_index:
+      executeResponse?.failed_step_index ?? failedMeta.failed_step_index,
+    failed_step_action:
+      executeResponse?.failed_step_action ?? failedMeta.failed_step_action,
+    failed_step_ids: failedMeta.failed_step_ids,
+    recovery_hint: failedMeta.recovery_hint,
+    steps: compactSteps,
+  };
+}

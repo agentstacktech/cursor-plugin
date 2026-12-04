@@ -26,6 +26,9 @@ import {
   resolveMcpBaseUrl,
 } from '../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs';
 import { ensureDirectExecutionIntent } from '../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
+import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
+import { normalizeStepParams } from './lib/mcpOpParams.mjs';
+import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 const _SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -57,7 +60,8 @@ function usage() {
   node scripts/mcp-execute.mjs --file batch.json
   cat batch.json | node scripts/mcp-execute.mjs
 
-  --help  Auth gate summary from ~/.cursor/mcp.json (exit 0).`);
+  --compact   Token-saving step summaries (single-action or batch)
+  --help      Auth gate summary from ~/.cursor/mcp.json (exit 0).`);
 }
 
 function printAuthHelpAndExit(cfg) {
@@ -86,6 +90,13 @@ const STRING_CLI_PARAM_KEYS = new Set([
   'expected_sha256',
   'message',
   'why',
+  'text',
+  'reply_target',
+  'conversation_id',
+  'handle',
+  'speaker',
+  'source_agent_id',
+  'idempotency_key',
 ]);
 
 function coerceCliParamValue(raw, key = '') {
@@ -102,12 +113,12 @@ function coerceCliParamValue(raw, key = '') {
       /* fall through */
     }
   }
-  if (v === 'true' || v === '1') return true;
-  if (v === 'false' || v === '0') return false;
   if (/^-?\d+$/.test(v)) {
     const n = Number(v);
     if (Number.isSafeInteger(n)) return n;
   }
+  if (v === 'true' || v === '1') return true;
+  if (v === 'false' || v === '0') return false;
   return v;
 }
 
@@ -176,9 +187,33 @@ function parseArgs(argv) {
   let focusNodeId;
   let planExecuteMode;
   let paramsFile;
+  let compact;
+  let batchAsync;
+  let idempotencyKey;
+  let instructionHash;
   const rest = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
+    if (a === '--compact') {
+      compact = true;
+      continue;
+    }
+    if (a === '--async') {
+      batchAsync = true;
+      continue;
+    }
+    if (a.startsWith('--idempotency-key=')) {
+      idempotencyKey = a.slice('--idempotency-key='.length);
+      continue;
+    }
+    if (a === '--idempotency-key' && argv[i + 1]) {
+      idempotencyKey = String(argv[++i]);
+      continue;
+    }
+    if (a.startsWith('--instruction-hash=')) {
+      instructionHash = a.slice('--instruction-hash='.length);
+      continue;
+    }
     if (a === '--project-id' && argv[i + 1]) {
       projectId = Number(argv[++i]);
       continue;
@@ -213,9 +248,21 @@ function parseArgs(argv) {
     focusNodeId,
     planExecuteMode,
     paramsFile,
+    compact,
+    batchAsync,
+    idempotencyKey,
+    instructionHash,
     rest,
     help: false,
   };
+}
+
+function applyBatchTransportOptions(batch, { batchAsync, idempotencyKey, instructionHash }) {
+  batch.options = batch.options && typeof batch.options === 'object' ? batch.options : {};
+  if (batchAsync) batch.options.async = true;
+  if (idempotencyKey) batch.options.idempotency_key = idempotencyKey;
+  if (instructionHash) batch.options.instruction_hash = instructionHash;
+  return batch;
 }
 
 async function loadBatch({
@@ -264,6 +311,9 @@ async function loadBatch({
     ...parseKeyValueRestParams(rest.slice(1), { paramsIdx }),
     ...params,
   };
+  if (projectId && Number.isFinite(projectId)) {
+    params = normalizeStepParams(projectId, params);
+  }
   const options = { stopOnError: true };
   if (executionIntent) {
     options.execution_intent = executionIntent;
@@ -295,6 +345,10 @@ async function main() {
     focusNodeId,
     planExecuteMode,
     paramsFile,
+    compact,
+    batchAsync,
+    idempotencyKey,
+    instructionHash,
     rest,
     help,
   } = parseArgs(process.argv.slice(2));
@@ -362,6 +416,7 @@ async function main() {
   if (projectId && Number.isFinite(projectId) && !batch.context) {
     batch.context = { project_id: projectId };
   }
+  applyBatchTransportOptions(batch, { batchAsync, idempotencyKey, instructionHash });
   const anchored = ensureDirectExecutionIntent(batch);
   const ctxPid = Number(anchored?.context?.project_id || projectId || 0);
   const forceScope = process.argv.includes('--force-scope');
@@ -406,7 +461,9 @@ async function main() {
               const baseUrl = resolveMcpBaseUrl(cfg);
               const merged = { data: { steps: [] } };
               for (const part of parts) {
-                const partOut = await postAgentstackExecute(baseUrl, authHeaders, part);
+                const partOut = await postAgentstackExecute(baseUrl, authHeaders, part, {
+                  timeoutMs: batchTimeoutMs(part),
+                });
                 const steps = partOut?.data?.steps ?? partOut?.steps ?? [];
                 if (Array.isArray(steps)) merged.data.steps.push(...steps);
               }
@@ -419,7 +476,8 @@ async function main() {
                   break;
                 }
               }
-              console.log(JSON.stringify(merged, null, 2));
+              const mergedView = compact ? compactExecuteSummary(merged, { full: false }) : merged;
+              console.log(JSON.stringify(mergedView, null, 2));
               return;
             }
             console.error(msg);
@@ -436,7 +494,9 @@ async function main() {
     }
   }
   const baseUrl = resolveMcpBaseUrl(cfg);
-  const out = await postAgentstackExecute(baseUrl, authHeaders, anchored);
+  const out = await postAgentstackExecute(baseUrl, authHeaders, anchored, {
+    timeoutMs: batchTimeoutMs(anchored),
+  });
   const steps = out?.data?.steps ?? out?.steps;
   if (Array.isArray(steps)) {
     for (const step of steps) {
@@ -449,7 +509,8 @@ async function main() {
       }
     }
   }
-  console.log(JSON.stringify(out, null, 2));
+  const printed = compact ? compactExecuteSummary(out, { full: false }) : out;
+  console.log(JSON.stringify(printed, null, 2));
 }
 
 export { STRING_CLI_PARAM_KEYS, coerceCliParamValue, parseKeyValueRestParams };

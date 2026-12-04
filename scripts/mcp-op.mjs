@@ -1,0 +1,575 @@
+#!/usr/bin/env node
+/**
+ * Operator MCP CLI — presets + multi-step without deploy/logs/*.json files.
+ *
+ * Examples:
+ *   node mcp-op.mjs intake
+ *   node mcp-op.mjs intake --write-artifact
+ *   node mcp-op.mjs work-next
+ *   node mcp-op.mjs backlog
+ *   node mcp-op.mjs ack conversation_id=agentbus:cursor-ops message_id=abc handle=cursor-deploy
+ *   node mcp-op.mjs reply reply_target=cursor-ops --text-file ./note.txt
+ *   node mcp-op.mjs notify telegram --text-file ./deploy-report.md idempotency_key=deploy-20261204
+ *   node mcp-op.mjs notify cursor-ops --text-file ./wave-summary.md
+ *   node mcp-op.mjs exec agents.plan_get detail=compact
+ *   node mcp-op.mjs run hosting.git.status bucket_id=S_xxx project_id=897583
+ *   node mcp-op.mjs multi --step agents.plan_get detail=compact --step agents.work_next detail=compact
+ *   node mcp-op.mjs run --full agents.work_next detail=compact
+ */
+import {
+  runPhasedIntake,
+  phaseLog,
+  setIntakeStdoutMirror,
+} from './lib/mcpIntakePhased.mjs';
+import {
+  emitOpResult,
+  runReadBatch,
+  runSequentialBatch,
+  runSingleBatch,
+  singleActionBatch,
+} from './lib/mcpOpBatch.mjs';
+import { pollMcpJobUntilTerminal } from './lib/mcpJobWait.mjs';
+import {
+  safeCycleBatch,
+  tenantCycleParamsFromTail,
+  tenantSnapshotBatch,
+} from './lib/mcpSafeCyclePresets.mjs';
+import { preflightBatch, sessionSetupBatch } from './lib/mcpSessionPresets.mjs';
+import { readBootstrapBatch } from './lib/mcpReadBootstrap.mjs';
+import { hostingJournalBatch, hostingStatusBatch } from './lib/mcpHostingPresets.mjs';
+import { stepsFromFailedEnvelope } from './lib/mcpBatchResume.mjs';
+import { runRepairPlan } from './lib/mcpRepairPlan.mjs';
+import { readFile } from 'node:fs/promises';
+import { stepFromCliTokens } from './lib/mcpOpPresets.mjs';
+import { busActionParamsFromTail, resolveBusText, peelBusTextFlags } from './lib/mcpBusCli.mjs';
+import {
+  buildNotifyStep,
+  normalizeNotifyChannel,
+} from './lib/mcpBusNotify.mjs';
+import { paramsFromTail } from './lib/mcpOpParams.mjs';
+import { emitOpProgress, opProgressLogPath } from './lib/mcpOpProgress.mjs';
+import { planRevisionFromExecute } from './lib/mcpOpStepData.mjs';
+import {
+  planClaimParamsFromTail,
+  planPatchParamsFromTail,
+} from './lib/mcpWorkGraphCli.mjs';
+import { ensureIfMatchRevision } from './lib/mcpWgRun.mjs';
+import {
+  compactWorkNextParams,
+  wgLoopBatch,
+  wgPlanBodyBatch,
+  wgPlanRevisionBatch,
+} from './lib/mcpWgPresets.mjs';
+
+import { parseMcpOpArgv } from './lib/mcpOpArgv.mjs';
+import { printIntakeResult } from './lib/mcpOpIntakeEmit.mjs';
+
+function usage() {
+  console.error(`Usage: node mcp-op.mjs <command> [options] [key=value ...]
+
+Commands:
+  intake              Phase 0 poll (bus + plan + backlog + work_next)
+  work-next           agents.work_next compact
+  backlog             diagnostics.reports.backlog_summary
+  plan                agents.plan_get (default compact; pass detail= body node_id= …)
+  wg-loop|work-loop   plan_get → work_next sequential (mcp_work_loop_v1 read spine)
+  wg-revision         plan_get detail=summary (revision only, fast)
+  wg-claim|claim      plan_claim (+ auto if_match_revision prefetch)
+  wg-patch|patch      plan_patch (--ops-file | --ops JSON + if_match_revision)
+  wg-body             plan_get detail=body node_id=… max_depth=0
+  plan-execute        agents.plan_execute (plan_execute_mode)
+  repair-plan         propose+apply repair_plan node_id=…
+  profile             auth.get_profile
+  preflight           preflight.check
+  session-setup       auth.get_profile → preflight.check
+  read-bootstrap      agentstack.read recipe mcp_read_bootstrap
+  job-wait            job_id=… poll discovery.job_status
+  tenant-diff|gates|promote|safe-cycle|tenant-snapshot  generation supply
+  describe            discovery.describe action=…
+  report-prefill      diagnostics.report from packet hints
+  ingest-orphans      diagnostics.reports.ingest_orphans
+  hosting-status|hosting-journal  hosting git journal
+  switch-project      auth.switch_project (apply_bearer only)
+  batch-resume        --file envelope.json replay from failed_step_index
+  run|exec <action>   Universal MCP action (key=value, --params @file.json)
+  reply|ask           bots.bus.reply / bots.bus.ask (--text / --text-file + k=v)
+  notify <channel>    telegram|cursor-ops|cursor-deploy — one-shot report (--text-file)
+  multi               Multiple --step action k=v ...
+  ack                 bots.bus.ack (conversation_id, message_id, handle)
+
+Options:
+  --project-id=N      context.project_id (default 1)
+  --full              Full JSON envelope (default: compact summary)
+  --write-artifact    intake only: write docs/_generated/bus_intake_latest.json
+  --skip-inbox        intake only: skip bots.bus.inbox_operator_intake (faster)
+  --break-lock        intake only: remove stale single-flight lock if expired
+  --through=gates|diff|promote  safe-cycle stop point
+  --promote           safe-cycle: allow promote step (G0 gate reminder on stderr)
+  --file=PATH         batch-resume: full JSON envelope
+  --out=PATH          intake artifact path
+  --help`);
+}
+
+function parseArgv(argv) {
+  const steps = [];
+  const base = parseMcpOpArgv(argv, {
+    onStepChunk: (chunk) => {
+      const st = stepFromCliTokens(chunk);
+      if (st) steps.push(st);
+    },
+  });
+  if (base.help) return base;
+  return { ...base, steps };
+}
+
+async function runIntake(pid, { full, writeArtifact, out, skipInboxCli, breakLockCli }) {
+  setIntakeStdoutMirror(true);
+  phaseLog(`intake: cli invoked (progress file: ${opProgressLogPath()})`);
+  if (skipInboxCli) {
+    process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX = '1';
+  }
+  const result = await runPhasedIntake(pid, {
+    full,
+    writeArtifact,
+    out,
+    breakLock: breakLockCli,
+  });
+  printIntakeResult(result, { full });
+}
+
+function opBootLog(line) {
+  emitOpProgress(line);
+}
+
+async function main() {
+  opBootLog(`[mcp-op] pid=${process.pid}`);
+  const parsed = parseArgv(process.argv.slice(2));
+  if (parsed.help || !parsed.command) {
+    usage();
+    process.exit(parsed.help ? 0 : 2);
+  }
+  const {
+    projectId,
+    full,
+    writeArtifact,
+    skipInboxCli,
+    breakLockCli,
+    throughSafeCycle,
+    allowPromote,
+    resumeFile,
+    out,
+    command,
+    tail,
+    steps,
+  } = parsed;
+
+  let batch;
+  switch (command) {
+    case 'intake':
+      await runIntake(projectId, {
+        full,
+        writeArtifact,
+        out,
+        skipInboxCli,
+        breakLockCli,
+      });
+      return;
+    case 'work-next':
+      batch = singleActionBatch(
+        'agents.work_next',
+        compactWorkNextParams(projectId, paramsFromTail(projectId, tail)),
+        projectId,
+        'mcp-op work-next',
+      );
+      break;
+    case 'backlog':
+      batch = singleActionBatch(
+        'diagnostics.reports.backlog_summary',
+        { limit: 200 },
+        projectId,
+        'mcp-op backlog',
+      );
+      break;
+    case 'plan': {
+      const planParams = paramsFromTail(projectId, tail);
+      if (planParams.detail === undefined) {
+        planParams.detail = 'compact';
+        planParams.limit = planParams.limit ?? 1;
+      }
+      batch = singleActionBatch(
+        'agents.plan_get',
+        planParams,
+        projectId,
+        'mcp-op plan',
+      );
+      break;
+    }
+    case 'wg-loop':
+    case 'work-loop': {
+      const loopExtra = paramsFromTail(projectId, tail);
+      const loopBatch = wgLoopBatch(projectId, { work_next: loopExtra });
+      const { raw: loopRaw, compact: loopCompact } = await runSequentialBatch(
+        loopBatch,
+        {
+          full,
+          onStep: (step) => phaseLog(`wg-loop: ${step.id || step.action} …`),
+        },
+      );
+      emitOpResult(loopCompact, {
+        prefetch_revision: planRevisionFromExecute(loopRaw),
+      });
+      return;
+    }
+    case 'wg-revision': {
+      batch = wgPlanRevisionBatch(projectId);
+      break;
+    }
+    case 'wg-claim':
+    case 'claim': {
+      const claimParams = planClaimParamsFromTail(projectId, tail);
+      if (!claimParams.node_ids?.length) {
+        console.error('wg-claim requires node_ids=id or node_ids=id1,id2');
+        process.exit(2);
+      }
+      try {
+        await ensureIfMatchRevision(projectId, claimParams, 'wg-claim');
+      } catch (err) {
+        if (err?.code === 'EREVISION') {
+          console.error('Could not read plan revision — pass if_match_revision= or run wg-revision');
+          process.exit(2);
+        }
+        throw err;
+      }
+      batch = singleActionBatch(
+        'agents.plan_claim',
+        claimParams,
+        projectId,
+        'mcp-op wg-claim',
+      );
+      break;
+    }
+    case 'wg-patch':
+    case 'patch': {
+      const patchParams = await planPatchParamsFromTail(projectId, tail);
+      if (!patchParams.ops?.length && !patchParams.archive_ids) {
+        console.error('wg-patch requires --ops-file path.json or --ops \'[...]\' (or archive_ids=)');
+        process.exit(2);
+      }
+      try {
+        await ensureIfMatchRevision(projectId, patchParams, 'wg-patch');
+      } catch (err) {
+        if (err?.code === 'EREVISION') {
+          console.error('Could not read plan revision — pass if_match_revision=');
+          process.exit(2);
+        }
+        throw err;
+      }
+      batch = singleActionBatch(
+        'agents.plan_patch',
+        patchParams,
+        projectId,
+        'mcp-op wg-patch',
+      );
+      break;
+    }
+    case 'wg-body': {
+      const bodyParams = paramsFromTail(projectId, tail);
+      const nodeId = bodyParams.node_id;
+      if (!nodeId) {
+        console.error('wg-body requires node_id=<plan node id>');
+        process.exit(2);
+      }
+      batch = wgPlanBodyBatch(projectId, nodeId, bodyParams);
+      break;
+    }
+    case 'profile':
+      batch = singleActionBatch('auth.get_profile', {}, projectId, 'mcp-op profile');
+      break;
+    case 'preflight': {
+      const pf = paramsFromTail(projectId, tail);
+      if (pf.simulate) {
+        pf.simulate_batch_actions = String(pf.simulate)
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        delete pf.simulate;
+      }
+      const pfBatch = preflightBatch(projectId, pf);
+      const { compact } = await runSequentialBatch(pfBatch, { full });
+      emitOpResult(compact);
+      return;
+    }
+    case 'session-setup': {
+      const sb = sessionSetupBatch(projectId);
+      const { compact } = await runSequentialBatch(sb, { full });
+      emitOpResult(compact);
+      return;
+    }
+    case 'read-bootstrap': {
+      const rb = readBootstrapBatch(projectId);
+      const { compact } = await runReadBatch(rb, { full });
+      emitOpResult(compact);
+      return;
+    }
+    case 'job-wait': {
+      const j = paramsFromTail(projectId, tail);
+      const jobId = j.job_id || j.jobId;
+      if (!jobId) {
+        console.error('job-wait requires job_id=');
+        process.exit(2);
+      }
+      const terminal = await pollMcpJobUntilTerminal(String(jobId), { projectId });
+      emitOpResult({ ok: terminal.ok !== false, summary: terminal });
+      return;
+    }
+    case 'tenant-diff': {
+      const tc = tenantCycleParamsFromTail(projectId, tail);
+      batch = singleActionBatch(
+        'generation.diff_vs_prod',
+        tc,
+        projectId,
+        'mcp-op tenant-diff',
+      );
+      break;
+    }
+    case 'tenant-gates': {
+      const tc = tenantCycleParamsFromTail(projectId, tail);
+      batch = singleActionBatch('generation.gates', tc, projectId, 'mcp-op tenant-gates');
+      break;
+    }
+    case 'tenant-promote': {
+      const tc = tenantCycleParamsFromTail(projectId, tail);
+      process.stderr.write(
+        '[mcp-op] G0: tenant promote may need Telegram cursor_human_gate_bus poll\n',
+      );
+      batch = singleActionBatch(
+        'generation.promote',
+        tc,
+        projectId,
+        'mcp-op tenant-promote',
+      );
+      break;
+    }
+    case 'tenant-snapshot': {
+      const tc = tenantCycleParamsFromTail(projectId, tail, { requireEnv: false });
+      const snap = tenantSnapshotBatch(projectId, tc);
+      const { compact } = await runSingleBatch(snap, { full });
+      emitOpResult(compact);
+      return;
+    }
+    case 'safe-cycle': {
+      const tc = tenantCycleParamsFromTail(projectId, tail);
+      let through = throughSafeCycle;
+      if (allowPromote) through = 'promote';
+      else if (through === 'promote' && !allowPromote) {
+        process.stderr.write(
+          '[mcp-op] safe-cycle stops at gates unless --promote (G0 Telegram gate)\n',
+        );
+        through = 'gates';
+      }
+      const cycle = safeCycleBatch(projectId, tc, through, 'mcp-op safe-cycle');
+      const { compact } = await runSequentialBatch(cycle, {
+        full,
+        onStep: (step) => phaseLog(`safe-cycle: ${step.action} …`),
+      });
+      emitOpResult(compact);
+      return;
+    }
+    case 'plan-execute': {
+      const pe = paramsFromTail(projectId, tail);
+      batch = {
+        context: { project_id: projectId },
+        options: { stopOnError: true, plan_execute_mode: true, goal: 'mcp-op plan-execute' },
+        steps: [
+          {
+            id: 'pe',
+            action: 'agents.plan_execute',
+            params: { project_id: projectId, ...pe },
+          },
+        ],
+      };
+      break;
+    }
+    case 'repair-plan': {
+      const rp = paramsFromTail(projectId, tail);
+      if (!rp.node_id && tail.length) rp.node_id = tail[0];
+      const result = await runRepairPlan(projectId, rp);
+      emitOpResult({ ok: true, summary: result });
+      return;
+    }
+    case 'describe': {
+      const d = paramsFromTail(projectId, tail);
+      const actionId = d.action || d.action_id;
+      if (!actionId) {
+        console.error('describe requires action=canonical.action.id');
+        process.exit(2);
+      }
+      batch = singleActionBatch(
+        'discovery.describe',
+        { action: actionId, project_id: projectId },
+        projectId,
+        'mcp-op describe',
+      );
+      break;
+    }
+    case 'report-prefill': {
+      const rp = paramsFromTail(projectId, tail);
+      batch = singleActionBatch(
+        'diagnostics.report',
+        rp,
+        projectId,
+        'mcp-op report-prefill',
+      );
+      break;
+    }
+    case 'ingest-orphans': {
+      const io = paramsFromTail(projectId, tail);
+      if (io.dry_run === undefined) io.dry_run = true;
+      batch = singleActionBatch(
+        'diagnostics.reports.ingest_orphans',
+        io,
+        projectId,
+        'mcp-op ingest-orphans',
+      );
+      break;
+    }
+    case 'hosting-status': {
+      const hs = hostingStatusBatch(projectId, paramsFromTail(projectId, tail));
+      const { compact } = await runSingleBatch(hs, { full });
+      emitOpResult(compact);
+      return;
+    }
+    case 'hosting-journal': {
+      const hp = paramsFromTail(projectId, tail);
+      const hj = hostingJournalBatch(projectId, hp, { promote: hp.promote === true || hp.promote === 'true' });
+      const { compact } = await runSequentialBatch(hj, {
+        full,
+        onStep: (s) => phaseLog(`hosting-journal: ${s.action} …`),
+      });
+      emitOpResult(compact);
+      return;
+    }
+    case 'switch-project': {
+      const sp = paramsFromTail(projectId, tail);
+      batch = singleActionBatch(
+        'auth.switch_project',
+        sp,
+        projectId,
+        'mcp-op switch-project',
+      );
+      break;
+    }
+    case 'batch-resume': {
+      const file = resumeFile || tail[0];
+      if (!file) {
+        console.error('batch-resume requires --file=path.json');
+        process.exit(2);
+      }
+      const envelope = JSON.parse(await readFile(file, 'utf8'));
+      const resumeSteps = stepsFromFailedEnvelope(envelope);
+      if (!resumeSteps?.length) {
+        console.error('batch-resume: no failed_step_index or nothing to resume');
+        process.exit(2);
+      }
+      const resumeBatch = {
+        context: envelope.context || { project_id: projectId },
+        options: {
+          ...(envelope.options || {}),
+          goal: 'mcp-op batch-resume',
+          stopOnError: true,
+        },
+        steps: resumeSteps,
+      };
+      const { compact } = await runSequentialBatch(resumeBatch, {
+        full,
+        onStep: (s) => phaseLog(`batch-resume: ${s.action} …`),
+      });
+      emitOpResult(compact);
+      return;
+    }
+    case 'ack': {
+      const params = paramsFromTail(projectId, tail);
+      batch = singleActionBatch('bots.bus.ack', params, projectId, 'mcp-op ack');
+      break;
+    }
+    case 'reply': {
+      const params = await busActionParamsFromTail(projectId, tail);
+      batch = singleActionBatch('bots.bus.reply', params, projectId, 'mcp-op reply');
+      break;
+    }
+    case 'ask': {
+      const params = await busActionParamsFromTail(projectId, tail);
+      batch = singleActionBatch('bots.bus.ask', params, projectId, 'mcp-op ask');
+      break;
+    }
+    case 'notify': {
+      const channelRaw = tail[0];
+      if (!channelRaw || channelRaw.startsWith('-')) {
+        console.error('notify requires channel: telegram | cursor-ops | cursor-deploy');
+        process.exit(2);
+      }
+      const channel = normalizeNotifyChannel(channelRaw);
+      const { rest, text, textFile } = peelBusTextFlags(tail.slice(1));
+      const extra = paramsFromTail(projectId, rest);
+      const resolved = await resolveBusText({ text, textFile });
+      if (!resolved?.trim()) {
+        console.error('notify requires --text or --text-file');
+        process.exit(2);
+      }
+      const step = buildNotifyStep(channel, projectId, resolved, extra);
+      batch = singleActionBatch(
+        step.action,
+        step.params,
+        projectId,
+        step.label,
+      );
+      break;
+    }
+    case 'run':
+    case 'exec': {
+      const action = tail[0];
+      if (!action?.includes('.')) {
+        usage();
+        process.exit(2);
+      }
+      const params = paramsFromTail(projectId, tail.slice(1));
+      batch = singleActionBatch(action, params, projectId, `mcp-op run ${action}`);
+      break;
+    }
+    case 'multi': {
+      if (!steps.length) {
+        console.error('multi requires at least one --step action k=v ...');
+        process.exit(2);
+      }
+      for (const st of steps) {
+        if (!st.params.project_id) st.params.project_id = projectId;
+      }
+      const multiBatch = {
+        context: { project_id: projectId },
+        options: { stopOnError: true, goal: 'mcp-op multi' },
+        steps,
+      };
+      const { compact } = await runSequentialBatch(multiBatch, {
+        full,
+        onStep: (step) => phaseLog(`multi: ${step.id || step.action} …`),
+      });
+      emitOpResult(compact);
+      return;
+    }
+    default:
+      console.error(`Unknown command: ${command}`);
+      usage();
+      process.exit(2);
+  }
+
+  const { compact } = await runSingleBatch(batch, { full });
+  emitOpResult(compact);
+}
+
+main().catch((err) => {
+  if (err?.code === 'EINTAKELOCK') {
+    process.exit(2);
+  }
+  console.error(String(err?.message || err));
+  process.exit(1);
+});

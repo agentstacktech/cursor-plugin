@@ -1,0 +1,27 @@
+{
+  "revision_envelope": {
+    "steps": [
+      {
+        "id": "plan",
+        "action": "agents.plan_get",
+        "status": "success",
+        "result": {
+          "data": {
+            "revision": 42,
+            "task_list": { "revision": 42 }
+          }
+        }
+      }
+    ]
+  },
+  "failed_partial": {
+    "partial_success": true,
+    "failed_step_index": 1,
+    "failed_step_action": "agents.work_next",
+    "steps": [
+      { "id": "a", "action": "auth.get_profile", "status": "success", "params": {} },
+      { "id": "b", "action": "agents.work_next", "status": "error", "params": {} },
+      { "id": "c", "action": "diagnostics.reports.backlog_summary", "status": "skipped", "params": {} }
+    ]
+  }
+}

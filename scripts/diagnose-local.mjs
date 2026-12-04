@@ -431,6 +431,9 @@ if (!fs.existsSync(MCP)) {
       warn(
         'Plugin MCP (plugin-agentstack-*) shows 0 tools until Connect (G-A174). Device Code and X-API-Key sign user-agentstack only.',
       );
+      console.error(
+        `Connect: ${BASE_URL}/mcp/connect · Device Code: ${BASE_URL}/activate · CLI: npm run mcp:op -- profile`,
+      );
     }
     if (String(claims.projectHeader || '') === '1') {
       warn(

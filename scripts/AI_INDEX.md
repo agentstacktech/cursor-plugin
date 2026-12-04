@@ -1,0 +1,88 @@
+# Cursor plugin scripts — operator MCP CLI
+
+**Genetic tag:** `repo.plugins.operator_mcp_cli.gen1`  
+**Parent:** [provided_plugins/AI_INDEX.md](../../AI_INDEX.md) · **Runbook:** [docs/operations/CURSOR_OPERATOR_MCP_CLI.md](../../../docs/operations/CURSOR_OPERATOR_MCP_CLI.md)
+
+Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `https://agentstack.tech/mcp` using Bearer from `~/.cursor/mcp.json`. They are for **monorepo IDE agents and hooks**, not tenant app runtime.
+
+## Hot files
+
+| File | Use |
+|------|-----|
+| [mcp-op.mjs](mcp-op.mjs) | **Primary** — intake, WG, safe-cycle, read-bootstrap, job-wait, bus |
+| [mcp-execute.mjs](mcp-execute.mjs) | Single action; `--async`, `--idempotency-key`, `--compact` |
+| [smoke-operator-mcp.mjs](smoke-operator-mcp.mjs) | Post-deploy smoke chain |
+| [cursor_bus_intake.mjs](cursor_bus_intake.mjs) | Phase 0 artifact — phased intake |
+| [wg-apply-repair-plan.mjs](wg-apply-repair-plan.mjs) | Shim → `mcp-op repair-plan` |
+| [lib/mcpOpArgv.mjs](lib/mcpOpArgv.mjs) | **Argv SoT** — flags + mandatory `i` advance |
+| [lib/mcpOpProgress.mjs](lib/mcpOpProgress.mjs) | Piped-safe progress → `%TEMP%` log |
+| [lib/mcpOpIntakeEmit.mjs](lib/mcpOpIntakeEmit.mjs) | Intake JSON stdout + `progress_log` |
+| [lib/mcpIntakePhased.mjs](lib/mcpIntakePhased.mjs) | Phased intake, lock, `--break-lock` |
+| [lib/mcpSafeCyclePresets.mjs](lib/mcpSafeCyclePresets.mjs) | Tenant generation sequential steps |
+| [lib/mcpJobWait.mjs](lib/mcpJobWait.mjs) | `discovery.job_status` poll |
+| [lib/mcpOperatorSession.mjs](lib/mcpOperatorSession.mjs) | `executeBatch` + `executeReadBatch` |
+| [lib/mcpBatchResume.mjs](lib/mcpBatchResume.mjs) | Partial batch resume |
+| [lib/mcpRepairPlan.mjs](lib/mcpRepairPlan.mjs) | repair_plan CAS |
+| [lib/mcpIntakeArtifact.mjs](lib/mcpIntakeArtifact.mjs) | `merged_actionable` artifact fields |
+
+### `lib/` (WG + spine)
+
+| File | Role |
+|------|------|
+| [mcpOpPresets.mjs](lib/mcpOpPresets.mjs) | Phase 0 batches |
+| [mcpWgPresets.mjs](lib/mcpWgPresets.mjs) | compact plan_get / work_next SoT |
+| [mcpExecuteSequential.mjs](lib/mcpExecuteSequential.mjs) | One HTTP per step |
+| [mcpOpBatch.mjs](lib/mcpOpBatch.mjs) | runSingle / runSequential / runRead |
+| [mcpCompactSummary.mjs](lib/mcpCompactSummary.mjs) | compact + `retry_hint` |
+| [mcpWgRun.mjs](lib/mcpWgRun.mjs) | CAS prefetch |
+| [mcpBusCli.mjs](lib/mcpBusCli.mjs) | reply/ask `--text-file` |
+| [mcpBusNotify.mjs](lib/mcpBusNotify.mjs) | `notify telegram|cursor-ops` → `bots.bus.send` / `bots.bus.reply` |
+
+### Tests
+
+| File | Role |
+|------|------|
+| [test-mcp-safe-cycle-params.mjs](test-mcp-safe-cycle-params.mjs) | Tenant cycle params |
+| [test-mcp-batch-resume.mjs](test-mcp-batch-resume.mjs) | Resume slice |
+| [test-mcp-sdk-step-parity.mjs](test-mcp-sdk-step-parity.mjs) | Revision golden |
+| [test-mcp-intake-artifact-schema.mjs](test-mcp-intake-artifact-schema.mjs) | merged_actionable |
+| [audit-stale-actions-sync.mjs](audit-stale-actions-sync.mjs) | stale-actions SoT |
+
+## Call flow (data plane)
+
+```text
+mcp-op / mcp-execute CLI
+  → mcpOperatorSession (Bearer from ~/.cursor/mcp.json)
+  → plugin-kernel/mcpExecuteHttp (timeout + read JSON bound)
+  → POST /mcp tools/call agentstack.execute | agentstack.read
+intake: parseMcpOpArgv → runPhasedIntake → whoami | inbox | tail (sequential HTTP)
+  → mergeExecuteViews → compactExecuteSummary → printIntakeResult
+platform_tooling operator-mcp resolve → operator_mcp_gene_registry.py (intent → npm + genes)
+```
+
+## Genetic routing (platform tooling)
+
+Intent → preset + related tags (`repo.plugins.operator_mcp_cli.gen1`):
+
+```bash
+python agentstack-core/scripts/platform_tooling.py route "mcp intake"
+python agentstack-core/scripts/platform_tooling.py operator-mcp resolve "work graph"
+python agentstack-core/scripts/platform_tooling.py operator-mcp list --json
+```
+
+SoT: [operator_mcp_gene_registry.py](../../../agentstack-core/scripts/tooling/operator_mcp_gene_registry.py) · audit `npm run audit:operator-mcp-genes`
+
+## npm (repo root)
+
+```bash
+npm run mcp:intake
+npm run mcp:smoke
+npm run mcp:safe-cycle
+npm run audit:operator-mcp-cli
+npm run audit:stale-actions-sync
+```
+
+## Sideways
+
+- [plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs](../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs) — execute + read transport
+- [deploy/vps/lib/mcp_operator_batch.py](../../../deploy/vps/lib/mcp_operator_batch.py) — API-key VPS plane

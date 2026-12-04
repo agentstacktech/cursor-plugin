@@ -9,16 +9,16 @@ Gene: `core.agents.work_graph.gen1`. One loop. Domain skills run only when `next
 
 ## MCP auth before the loop (agents)
 
-1. `node provided_plugins/cursor-plugin/scripts/mcp-execute.mjs auth.get_profile` — need `session_ready`.
+1. `npm run mcp:op -- profile` (or `mcp-execute.mjs auth.get_profile`) — need `session_ready`.
 2. If `not_authenticated` or plugin unsigned: give the user **https://agentstack.tech/mcp/connect** and **https://agentstack.tech/activate**.
 3. Start Device Code: `node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code`.
-4. Work Graph batches: `mcp-execute.mjs --project-id <pid> agents.work_next` (DUAL_SURFACE until Connect).
+4. Work Graph polls: `npm run mcp:op -- work-next` or `npm run mcp:exec -- --project-id <pid> --compact agents.work_next detail=compact` (DUAL_SURFACE until Connect). Wave reports: `npm run mcp:op -- notify telegram|cursor-ops --text-file ./report.md`.
 
 Do not call `mcp_auth`. Operator auth: [MCP Connect](https://agentstack.tech/mcp/connect) · [Device Code](https://agentstack.tech/activate) · `/agentstack-authorize` · `mcp-execute.mjs auth.get_profile`.
 
 ## Platform Phase 0 (reports ↔ bus ↔ WG)
 
-Before claiming platform repair work (`project_id=1`): recipe **`mcp_platform_intake_v1`** — intake snapshot lists `merged_actionable.suggested_report_ids` (not an MCP action) and `orphan_backlog`; prefer `diagnostics.reports.ingest_orphans` (`dry_run=true` first) when `orphan_count > 0`.
+Before claiming platform repair work (`project_id=1`): **`npm run mcp:intake`** (recipe **`mcp_platform_intake_v1`**) — snapshot lists `merged_actionable.suggested_report_ids` (not an MCP action) and `orphan_backlog`; prefer `diagnostics.reports.ingest_orphans` (`dry_run=true` first) when `orphan_count > 0`. Do not author new `deploy/logs/mcp-*.json` for intake; post summaries with **`npm run mcp:op -- notify cursor-ops --text-file …`** or Telegram **`notify telegram …`**. Post-deploy: **`npm run mcp:smoke`**. WG read spine: **`npm run mcp:wg-loop`** · CAS: **`npm run mcp:op -- wg-claim`** / **`wg-patch`** · repair: **`npm run mcp:op -- repair-plan node_id=…`**.
 
 Never call `discovery.describe` without `params.action`.
 

@@ -16,11 +16,11 @@ description: Use when the user wants to publish a static site, deploy HTML or ZI
 | "ship a game" / "put the code, build, prod" | **AI Builder is off.** Prompt `agentstack_hosting_git_journal`. Put code: `hosting.git.init` + `git push agentstack HEAD:dev` (or `hosting.workspace.file.put`). Build: poll `hosting.site.build_status`. Prod: `hosting.git.promote_branch` `bucket_id` `ref=dev` `target=prod`. Preview `/s/{pid}/{bucket}--dev/`, live `/s/{pid}/{bucket}/` | `ai_builder.build.enqueue`, `ai_builder.publish`, `generation.promote`, `hosting.site.quick_start` |
 | "React/Vite sources / GitHub URL" | Same `hosting.site.import_archive` (source ZIP or git `source_url`) → poll `hosting.site.build_status` when response has `job_id`; recipe `mcp_hosting_workspace_build_v1` | Client-side `npm run build`; separate `pull_upstream` without import |
 | "deploy ZIP" / "static site" | `hosting.site.import_archive` or `hosting.site.upload_grant`; CLI `agentstack hosting deploy --zip` | `hosting.deploy_files` (no unzip), Custom S3 |
-| "rollback" / "promote release" | `hosting.release.promote`, `hosting.release.list` | Manual bucket swap |
+| "rollback" / "promote release snapshot" | `hosting.release.list` → `hosting.release.promote` with **`release_uuid`** (immutable snapshot trees) | `hosting.git.promote_branch` (journal dev→prod bytes) |
 | "import folder to site" | `hosting.storage.import_folder` | Re-upload all files |
 | "project hosting status" / "host sell scale ladder" | `hosting.project.status` | Multiple REST calls |
 | "what's next after publish" | `hosting.project.status` → `next_actions[0]` | Guessing module URLs |
-| "upgrade hosting quota" | PTC task `hosting-upgrade` · MCP `hosting.release.promote` · Compass `hosting-upgrade` | Delete files without wallet path |
+| "upgrade hosting quota" | PTC `hosting-upgrade` · Compass `hosting-upgrade` / `choose-billing-plane` · `buffs.get_effective_limits` · quota triage via `hosting.project.status` | `hosting.release.promote` (wrong plane — needs `release_uuid`, not tier limits) |
 | "git journal" / "push to dev" / "hosting git" / second bucket | prompt **`agentstack_hosting_git_journal`** · `hosting.git.init` → push `dev`/`main` → poll `hosting.site.build_status` | SSH-only bucket setup; `hosting.deploy_files` for full SPA dist |
 | "patch notes" / "changelog" / "what changed in the game" | Public **`/s/{pid}/{bucket}/changelog.json`** after build; MCP **`hosting.git.log`** for deep history | `discovery.changelog` (platform MCP wire only) |
 | "link commit to work graph task" | Commit trailer `AgentStack-Task: <node_id>` from `agents.work_next`; read `task_ids` on `hosting.git.log` | A second task table or DNA copy of the log |
@@ -30,7 +30,7 @@ description: Use when the user wants to publish a static site, deploy HTML or ZI
 | `module_not_resolved` prod only / dev green | Recipe **`mcp_hosting_build_fail_triage_v1`** · `workspace.files.list` **`prefix=src`** · journal vs stale `*-main` tree | Patch live `/s/` or blind `target=prod` |
 | `workspace.files.list` 422 `path` | Use **`prefix=`** (e.g. `src/adapters`) — `path` is legacy, coerced server-side | Repeat list with wrong param name |
 | `hosting.workspace.file.put` invalid `git_commit` | `git_commit=true` (default) · alias `git_auto_commit` | Omit commit when journal must update |
-| `journal_write_drift` on `hosting.git.commit_paths` | Workspace changed since last `hosting.workspace.file.put` without journal commit — **re-run** `hosting.workspace.file.put` → `hosting.git.commit_paths` → push `dev` → poll `hosting.site.build_status` with **`job_id`** | Blind push / skip commit |
+| `journal_write_drift` on journal commit | Workspace changed since last `hosting.workspace.file.put` without journal commit — **re-run** `hosting.workspace.file.put` → `hosting.git.commit` (alias) → push `dev` → poll `hosting.site.build_status` with **`job_id`** | Blind push / skip commit |
 
 Prompt **`agentstack_mcp_execute_hygiene`** · recipe **`mcp_operator_execute_hygiene_v1`** (describe / claim / batch guardrails).
 
@@ -76,7 +76,7 @@ import { GuidanceClient } from '@agentstack/sdk/guidance';
 - **Ladder first:** recipe `mcp_site_growth_v1` → read `hosting.project.status` → follow `next_actions[0]` and `hosting_plane_chooser` (visitor auth, gzip, bucket_id omission rules).
 - **No `releases` MCP domain** — publish = `hosting.deploy_files` / `hosting.site.quick_start`; history/rollback = `hosting.release.list` / `hosting.release.promote` (aliases: `hosting.publish`, `releases.list`).
 - **Control panel:** `/dev/projects/{id}/storage/sites` (or `/user/...` for user shell) — not legacy `/hosting`.
-- **Canonical URL:** `https://agentstack.tech/s/{project_id}/{bucket_name}/` (`public_path` = `/s/{project_id}/{bucket_name}/`) — same as `hosting.project.status` → `sites.primary_public_url`. Wait for `edge_ready` before telling the user the site is live.
+- **Canonical URL:** `https://agentstack.tech/s/{project_id}/{bucket_name}/` (`public_path` = `/s/{project_id}/{bucket_name}/`) — same as `hosting.project.status` → `sites.primary_public_url`. After publish or git promote, poll **`hosting.site.edge_health`** until `edge_ready=true` (and `live_url_ready` when present). `edge_ready` alone does not prove ESM/WASM MIME — probe the `.mjs` URL when modules fail (`HOSTING_ESM_MIME_EDGE` on `discovery.describe`).
 - **Game ship (AI Builder off):** code on the hosting journal, `hosting.site.build` `target=dev`, then `hosting.git.promote_branch` `ref=dev` `target=prod`. Do not call `ai_builder.*` to compile or publish. Static HTML with no build → `hosting.site.quick_start` only when `hosting.project.status` has no site.
 - **Quota triage:** `hosting.project.status` → `quota.artifact_bytes_used_gate` vs limit; then `hosting.quota.breakdown` (alias `hosting.bucket.usage`); if over limit → `hosting.gc.orphans` dry_run → `hosting.quota.recount` dry_run. Never bulk_delete `assets/` manually — use `hosting.site.prune` when available.
 - **Deploy honesty:** if `publish_failed` or `success: false`, read `live_changed` and `next_action`; do not treat step as ✅.

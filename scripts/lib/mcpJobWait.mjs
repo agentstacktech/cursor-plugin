@@ -1,0 +1,124 @@
+/**
+ * Poll discovery.job_status — mirror SDK pollMcpAsyncJob.ts (strangler).
+ * @see agentstack-unified-sdk/packages/core/src/mcp/pollMcpAsyncJob.ts
+ */
+import { executeBatch } from './mcpOperatorSession.mjs';
+import { stepResultData } from './mcpCompactSummary.mjs';
+import { responseSteps } from './mcpIntakePhased.mjs';
+
+const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function asRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value;
+}
+
+function jobStatusFromEnvelope(envelope) {
+  const steps = responseSteps(envelope);
+  const step = steps[0];
+  const data = step ? stepResultData(step) : envelope?.data;
+  return asRecord(data) || asRecord(envelope) || {};
+}
+
+/**
+ * @param {string} jobId
+ * @param {{ projectId?: number, intervalMs?: number, maxAttempts?: number, onProgress?: (row: object) => void }} [opts]
+ */
+export async function pollMcpJobUntilTerminal(jobId, opts = {}) {
+  const pid = Number(opts.projectId || 1);
+  const baseInterval = Math.max(1500, opts.intervalMs ?? 2500);
+  const max = Math.max(1, opts.maxAttempts ?? 480);
+  let delayMs = baseInterval;
+  let last = { job_id: jobId, status: 'queued' };
+
+  const hostingJobPoll = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(jobId);
+
+  async function pollOnce() {
+    const raw = await executeBatch(
+      {
+        context: { project_id: pid },
+        options: { goal: 'mcp-op job-wait', stopOnError: true },
+        steps: [
+          {
+            id: 'job',
+            action: 'discovery.job_status',
+            params: { job_id: jobId, project_id: pid },
+          },
+        ],
+      },
+      {
+        timeoutMs: Math.max(
+          20_000,
+          Number(process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS || 90_000),
+        ),
+      },
+    );
+    let data = jobStatusFromEnvelope(raw);
+    const errCode = String(data.error_code || data?.error?.code || '').toLowerCase();
+    const missingJob =
+      errCode === 'not_found' || String(data.message || '').toLowerCase().includes('not found');
+    if (missingJob && hostingJobPoll) {
+      const hostRaw = await executeBatch(
+        {
+          context: { project_id: pid },
+          options: { goal: 'mcp-op job-wait hosting', stopOnError: true },
+          steps: [
+            {
+              id: 'host',
+              action: 'hosting.site.build_status',
+              params: { job_id: jobId, project_id: pid },
+            },
+          ],
+        },
+        {
+          timeoutMs: Math.max(
+            20_000,
+            Number(process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS || 90_000),
+          ),
+        },
+      );
+      const hostData = jobStatusFromEnvelope(hostRaw);
+      const job = asRecord(hostData.job) || asRecord(hostData.data?.job);
+      if (job) {
+        data = { ...hostData, ...job, job_id: jobId, poll_plane: 'hosting.site.build_status' };
+      }
+    }
+    return data;
+  }
+
+  for (let i = 0; i < max; i += 1) {
+    const data = await pollOnce();
+    last = { ...data, job_id: jobId };
+    opts.onProgress?.(last);
+    const status = String(data.status ?? '').toLowerCase();
+    if (TERMINAL.has(status)) {
+      return { ...last, ok: status === 'completed', terminal: true };
+    }
+    await sleep(delayMs);
+    delayMs = Math.min(Math.round(delayMs * 1.25), 10_000);
+  }
+  const resumeAction = last.poll_plane || 'discovery.job_status';
+  return {
+    ...last,
+    ok: false,
+    pending_timeout: true,
+    error_code: 'async_job_poll_timeout',
+    resume: {
+      action: resumeAction,
+      params: { job_id: jobId, project_id: pid },
+    },
+  };
+}
+
+export function extractAsyncJobId(envelope) {
+  const data = jobStatusFromEnvelope(envelope);
+  const direct = data.job_id || data.jobId;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  const nested = asRecord(data.data);
+  if (nested?.job_id) return String(nested.job_id);
+  return null;
+}

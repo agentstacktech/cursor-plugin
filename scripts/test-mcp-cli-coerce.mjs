@@ -1,0 +1,24 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { coerceCliParamValue } from './mcp-execute.mjs';
+import { peelBusTextFlags } from './lib/mcpBusCli.mjs';
+import { normalizeStepParams } from './lib/mcpOpParams.mjs';
+
+assert.equal(coerceCliParamValue('1', 'project_id'), 1);
+assert.equal(coerceCliParamValue('1', 'limit'), 1);
+assert.equal(coerceCliParamValue('true', 'dry_run'), true);
+
+const norm = normalizeStepParams(1, { project_id: '1', limit: '5' });
+assert.equal(norm.project_id, 1);
+assert.equal(norm.limit, 5);
+
+const peeled = peelBusTextFlags([
+  'reply_target=cursor-ops',
+  '--text',
+  'hello',
+  'dry_run=true',
+]);
+assert.equal(peeled.text, 'hello');
+assert.deepEqual(peeled.rest, ['reply_target=cursor-ops', 'dry_run=true']);
+
+console.log('✔ mcp CLI coerce + bus text flags');
