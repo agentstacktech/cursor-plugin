@@ -303,8 +303,8 @@ async function main() {
     if (sync.updated?.length) {
       log(`plugin mcp.json reset to OAuth URL-only (${sync.updated.length})`);
       extras.push(
-        'AgentStack: plugin MCP is OAuth-only. Click Connect on plugin-agentstack-*. ' +
-          'Device Code and X-API-Key stay in ~/.cursor/mcp.json for user-agentstack.',
+        'AgentStack DUAL_SURFACE: plugin-agentstack-* is OAuth-only (Connect after Reload). ' +
+          'Your Device Code PAT in ~/.cursor/mcp.json is still valid — hooks and mcp-execute.mjs unchanged.',
       );
     }
   } catch {
