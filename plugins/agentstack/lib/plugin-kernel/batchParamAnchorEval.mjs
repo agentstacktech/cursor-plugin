@@ -82,6 +82,11 @@ export function stepAllowedWithoutSemanticAnchor(action, params, auditBatchActio
 
   if (batchStepEffectiveMutates(act, params)) return false;
 
+  // Preview/heal ladders: non-mutating param slices are anchor-free (audit_batch_policy.py).
+  if (act === 'agents.plan_compaction_preview' || act === 'agents.plan_heal_leaf') {
+    return true;
+  }
+
   // Param-gated mutators (mutates_when): non-mutating param slice is anchor-free (preview paths).
   const mutatesWhen = MUTATES_WHEN[act];
   if (mutatesWhen && typeof mutatesWhen === 'object') {
