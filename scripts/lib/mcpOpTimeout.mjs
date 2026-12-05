@@ -1,23 +1,29 @@
+import {
+  MCP_CLIENT_HEAVY_SYNC_TIMEOUT_MS,
+  MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS,
+  isHeavyMcpAction,
+} from './mcpTransportBudgets.mjs';
+
 /** Default HTTP timeouts for operator MCP CLI (agents + CI). */
 
 export function defaultOperatorTimeoutMs() {
   return Math.max(
     15_000,
-    Number(process.env.AGENTSTACK_MCP_OP_TIMEOUT_MS || 130_000),
+    Number(process.env.AGENTSTACK_MCP_OP_TIMEOUT_MS || MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS),
   );
 }
 
 export function heavyOperatorTimeoutMs() {
   return Math.max(
     30_000,
-    Number(process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS || 180_000),
+    Number(process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS || MCP_CLIENT_HEAVY_SYNC_TIMEOUT_MS),
   );
 }
 
 /** agents.work_next / heavy sync execute steps */
 export function timeoutMsForAction(action) {
   const id = String(action || '');
-  if (id === 'agents.work_next' || id.startsWith('agents.plan_')) {
+  if (isHeavyMcpAction(id)) {
     return heavyOperatorTimeoutMs();
   }
   if (id.startsWith('diagnostics.reports.backlog')) {
