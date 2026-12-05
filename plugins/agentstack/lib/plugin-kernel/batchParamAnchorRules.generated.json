@@ -124,6 +124,40 @@
         "async": false
       },
       "needs_anchor": true
+    },
+    {
+      "id": "plan_heal_leaf_dry_run",
+      "action": "agents.plan_heal_leaf",
+      "params": {
+        "dry_run": true,
+        "project_id": 1
+      },
+      "needs_anchor": false
+    },
+    {
+      "id": "plan_heal_leaf_apply",
+      "action": "agents.plan_heal_leaf",
+      "params": {
+        "dry_run": false,
+        "project_id": 1
+      },
+      "needs_anchor": true
+    },
+    {
+      "id": "plan_compaction_preview",
+      "action": "agents.plan_compaction_preview",
+      "params": {
+        "project_id": 1
+      },
+      "needs_anchor": false
+    },
+    {
+      "id": "graph_health_audit",
+      "action": "agents.graph_health",
+      "params": {
+        "project_id": 1
+      },
+      "needs_anchor": false
     }
   ],
   "mutates_when_by_action": {
@@ -223,6 +257,7 @@
     "ai_builder.compose.preview",
     "ai_builder.manifest.get",
     "ai_builder.manifest.validate",
+    "ai_builder.publish.check",
     "ai_builder.source.get",
     "ai_builder.source.list",
     "analytics.archive.query",
@@ -535,6 +570,7 @@
     "projects.get_projects",
     "projects.get_stats",
     "projects.get_users",
+    "projects.list_backups",
     "projects.orchestrator.export_pack",
     "projects.orchestrator.get",
     "projects.presets.list",

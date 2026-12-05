@@ -3,7 +3,7 @@
 export function defaultOperatorTimeoutMs() {
   return Math.max(
     15_000,
-    Number(process.env.AGENTSTACK_MCP_OP_TIMEOUT_MS || 90_000),
+    Number(process.env.AGENTSTACK_MCP_OP_TIMEOUT_MS || 130_000),
   );
 }
 
@@ -23,11 +23,14 @@ export function timeoutMsForAction(action) {
   if (id.startsWith('diagnostics.reports.backlog')) {
     return Math.max(defaultOperatorTimeoutMs(), 60_000);
   }
-  if (id.startsWith('bots.bus.inbox')) {
+  if (id.startsWith('bots.bus.inbox') || id === 'bots.bus.ack' || id === 'bots.bus.reply') {
     return Math.max(
       20_000,
       Number(process.env.AGENTSTACK_MCP_INTAKE_INBOX_TIMEOUT_MS || 90_000),
     );
+  }
+  if (id === 'bots.bus.whoami') {
+    return Math.max(20_000, 45_000);
   }
   return defaultOperatorTimeoutMs();
 }

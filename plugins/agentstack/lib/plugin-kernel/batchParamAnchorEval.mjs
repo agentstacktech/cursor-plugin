@@ -42,6 +42,13 @@ export function batchStepEffectiveMutates(action, params) {
   if (act === 'diagnostics.consistency.scan') {
     if (isTrueish(p.sync_plan)) return true;
   }
+  if (act === 'agents.plan_heal_leaf') {
+    if (isTrueish(p.dry_run)) return false;
+    return true;
+  }
+  if (act === 'agents.plan_compaction_preview') {
+    return false;
+  }
   if (act === 'script.put') {
     const pub = String(p.publish ?? 'none').trim().toLowerCase();
     if (pub && pub !== 'none' && pub !== 'false' && pub !== '0') return true;

@@ -39,6 +39,11 @@ test('batchTimeoutMs uses heaviest step in batch', () => {
   assert.ok(ms >= 120_000);
 });
 
+test('batchTimeoutMs treats bots.bus.ack like inbox poll budget', () => {
+  const ms = batchTimeoutMs({ steps: [{ action: 'bots.bus.ack' }] });
+  assert.ok(ms >= 90_000);
+});
+
 test('stale intake lock helper is exported', () => {
   assert.equal(typeof removeStaleIntakeLockIfNeeded, 'function');
 });

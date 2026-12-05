@@ -55,6 +55,19 @@ stays dormant.
   that reduces ambiguity. ("bumps billing.checkout.gateway to gen2" is
   clearer than "refactors checkout module".)
 
+## Genetic plane chooser (AgentStack)
+
+When routing **documentation** vs **runtime capability** vs **heat**:
+
+| Need | Plane | Entry |
+|------|-------|--------|
+| Docs / indexes / genes | AI nav + `docs_nav.search` | `docs/AI_NAVIGATION_MAP.md` |
+| MCP tools / REST actions | Capability discovery | MCP `discover/by_intent` |
+| Token lexicon / entity bindings | GTPI | `shared.neural.gene_token_index.gen1` |
+| Observed load heat | GHTP | `shared.diagnostics.gene_heat.gen1` |
+
+Do not use TAG_CATALOG or GTPI as an MCP tool matrix. See `docs/adr/GENETIC_TOKEN_POSTING_INDEX.md`.
+
 ## Not required
 
 This is an opt-in convention. If your project does not have an index/genes
