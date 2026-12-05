@@ -55,11 +55,21 @@ function inboxSummary(data) {
 function workNextSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   const packet = data.packet || data;
+  const candidates = packet.work_candidates ?? data.work_candidates;
+  const candidateIds = Array.isArray(candidates)
+    ? candidates
+        .slice(0, 3)
+        .map((r) => r?.node_id)
+        .filter(Boolean)
+    : undefined;
   return {
     state: data.state ?? packet.state,
     reason: data.reason ?? packet.reason,
     node_id: data.focus_node_id ?? packet.focus_node_id ?? data.node_id,
     next_action: packet.next_action?.action ?? data.next_action?.action,
+    work_candidates_count: Array.isArray(candidates) ? candidates.length : undefined,
+    work_candidates_top: candidateIds,
+    work_graph_policy: packet.work_graph_policy ?? data.work_graph_policy,
     fleet_skipped: data.fleet_skipped ?? packet.fleet_skipped,
     orphan_backlog_top3: data.expand?.orphan_backlog_top3 ?? data.orphan_backlog_top3,
   };

@@ -69,7 +69,7 @@ function usage() {
 
 Commands:
   intake              Phase 0 poll (bus + plan + backlog + work_next)
-  work-next           agents.work_next compact
+  work-next           agents.work_next compact (tail: candidate_count=1..20 detail=full …)
   backlog             diagnostics.reports.backlog_summary
   plan                agents.plan_get (default compact; pass detail= body node_id= …)
   wg-loop|work-loop   plan_get → work_next sequential (mcp_work_loop_v1 read spine)
