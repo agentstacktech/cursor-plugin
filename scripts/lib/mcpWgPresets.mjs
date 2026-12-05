@@ -63,6 +63,47 @@ export function wgLoopBatch(pid = 1, overrides = {}) {
 }
 
 /** Heavy body read — explicit, not on every poll. */
+/** Read-only cleanup inventory (byte-pressure graphs). */
+export function wgCleanupPreviewBatch(pid = 1, overrides = {}) {
+  return {
+    context: { project_id: pid },
+    options: { stopOnError: true, goal: 'mcp-op wg cleanup-preview' },
+    steps: [
+      {
+        id: 'cleanup_preview',
+        action: 'agents.plan_cleanup_preview',
+        params: { project_id: pid, home: 'project', leaf_limit: 16, ...overrides },
+      },
+    ],
+  };
+}
+
+/**
+ * Preview (default) or apply archive batch — pass dry_run=false + if_match_revision for apply.
+ * @param {number} pid
+ * @param {object} [overrides]
+ */
+export function wgCleanupApplyBatch(pid = 1, overrides = {}) {
+  const dryRun = overrides.dry_run !== false && overrides.dry_run !== 'false';
+  return {
+    context: { project_id: pid },
+    options: { stopOnError: true, goal: 'mcp-op wg cleanup-apply' },
+    steps: [
+      {
+        id: 'cleanup_apply',
+        action: 'agents.plan_cleanup_apply',
+        params: {
+          project_id: pid,
+          home: 'project',
+          dry_run: dryRun,
+          max_apply: 12,
+          ...overrides,
+        },
+      },
+    ],
+  };
+}
+
 export function wgPlanBodyBatch(pid, nodeId, extra = {}) {
   return {
     context: { project_id: pid },

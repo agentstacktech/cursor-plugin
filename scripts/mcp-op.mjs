@@ -59,6 +59,8 @@ import {
   wgLoopBatch,
   wgPlanBodyBatch,
   wgPlanRevisionBatch,
+  wgCleanupPreviewBatch,
+  wgCleanupApplyBatch,
 } from './lib/mcpWgPresets.mjs';
 
 import { parseMcpOpArgv } from './lib/mcpOpArgv.mjs';
@@ -74,6 +76,8 @@ Commands:
   plan                agents.plan_get (default compact; pass detail= body node_id= …)
   wg-loop|work-loop   plan_get → work_next sequential (mcp_work_loop_v1 read spine)
   wg-revision         plan_get detail=summary (revision only, fast)
+  wg-cleanup-preview  agents.plan_cleanup_preview (leaf_limit=16 default)
+  wg-cleanup-apply    agents.plan_cleanup_apply (dry_run=true default; dry_run=false + revision for apply)
   wg-claim|claim      plan_claim (+ auto if_match_revision prefetch)
   wg-patch|patch      plan_patch (--ops-file | --ops JSON + if_match_revision)
   wg-body             plan_get detail=body node_id=… max_depth=0
@@ -222,6 +226,32 @@ async function main() {
     }
     case 'wg-revision': {
       batch = wgPlanRevisionBatch(projectId);
+      break;
+    }
+    case 'wg-cleanup-preview':
+    case 'cleanup-preview': {
+      const cp = paramsFromTail(projectId, tail);
+      batch = wgCleanupPreviewBatch(projectId, cp);
+      break;
+    }
+    case 'wg-cleanup-apply':
+    case 'cleanup-apply': {
+      const ca = paramsFromTail(projectId, tail);
+      if (ca.dry_run === 'false' || ca.dry_run === false) {
+        ca.dry_run = false;
+        try {
+          await ensureIfMatchRevision(projectId, ca, 'wg-cleanup-apply');
+        } catch (err) {
+          if (err?.code === 'EREVISION') {
+            console.error('Could not read plan revision — pass if_match_revision= or run wg-revision');
+            process.exit(2);
+          }
+          throw err;
+        }
+      } else {
+        ca.dry_run = true;
+      }
+      batch = wgCleanupApplyBatch(projectId, ca);
       break;
     }
     case 'wg-claim':
