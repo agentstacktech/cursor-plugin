@@ -189,7 +189,7 @@ async function main() {
     case 'backlog':
       batch = singleActionBatch(
         'diagnostics.reports.backlog_summary',
-        { limit: 200 },
+        {},
         projectId,
         'mcp-op backlog',
       );

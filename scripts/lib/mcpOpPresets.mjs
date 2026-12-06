@@ -59,7 +59,7 @@ export function platformIntakeTailBatch(pid = 1) {
       {
         id: 'reports',
         action: 'diagnostics.reports.backlog_summary',
-        params: { project_id: pid, limit: 200 },
+        params: { project_id: pid },
       },
       {
         id: 'wg',
