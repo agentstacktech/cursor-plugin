@@ -2,7 +2,11 @@
 import assert from 'node:assert/strict';
 import { wgLoopSteps } from './lib/mcpWgPresets.mjs';
 import { planRevisionFromData, planRevisionFromExecute } from './lib/mcpOpStepData.mjs';
-import { compactPlanGetParams, compactWorkNextParams } from './lib/mcpWgPresets.mjs';
+import {
+  compactPlanGetParams,
+  compactWorkNextParams,
+  workNextWithOrphanExpandParams,
+} from './lib/mcpWgPresets.mjs';
 import { parseNodeIdsParam, peelPlanPatchFlags } from './lib/mcpWorkGraphCli.mjs';
 
 assert.equal(wgLoopSteps(1).length, 2);
@@ -31,6 +35,8 @@ const rev = planRevisionFromExecute({
 assert.equal(rev, 42);
 
 assert.deepEqual(compactPlanGetParams(1).detail, 'compact');
-assert.ok(compactWorkNextParams(1).expand?.includes('orphan_backlog_top3'));
+assert.equal(compactWorkNextParams(1).include_execution_eligibility, undefined);
+assert.equal(compactWorkNextParams(1).expand, undefined);
+assert.ok(workNextWithOrphanExpandParams(1).expand?.includes('orphan_backlog_top3'));
 
 console.log('✔ work graph CLI presets + revision parse');

@@ -12,6 +12,15 @@ import { batchTimeoutMs } from './mcpOpTimeout.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 
+/** Single-flight session per process (W-A5). */
+let _cachedSession = null;
+let _cachedSessionKey = '';
+
+export function invalidateOperatorSession() {
+  _cachedSession = null;
+  _cachedSessionKey = '';
+}
+
 export async function loadOperatorSession() {
   let cfg;
   try {
@@ -24,11 +33,15 @@ export async function loadOperatorSession() {
   if (gate.kind !== 'ok' || !headers) {
     throw new Error('MCP auth not ready — auth.get_profile or mcp-auth-start --device-code');
   }
-  return {
-    cfg,
-    headers,
-    baseUrl: resolveMcpBaseUrl(cfg),
-  };
+  const authKey = headers.Authorization || headers['X-API-Key'] || '';
+  const baseUrl = resolveMcpBaseUrl(cfg);
+  const cacheKey = `${baseUrl}\0${authKey}`;
+  if (_cachedSession && _cachedSessionKey === cacheKey) {
+    return _cachedSession;
+  }
+  _cachedSession = { cfg, headers, baseUrl };
+  _cachedSessionKey = cacheKey;
+  return _cachedSession;
 }
 
 /** @param {{ timeoutMs?: number }} [opts] */

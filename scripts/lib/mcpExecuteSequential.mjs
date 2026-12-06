@@ -4,6 +4,7 @@
 
 import { executeBatch } from './mcpOperatorSession.mjs';
 import { mergeExecuteViews, clientTimeoutEnvelope } from './mcpIntakePhased.mjs';
+import { maybeRetryRegistryWarmingStep } from './mcpExecuteStepRetry.mjs';
 import { timeoutMsForAction } from './mcpOpTimeout.mjs';
 
 /**
@@ -28,12 +29,16 @@ export async function executeStepsSequential(batch, opts = {}) {
         ? opts.timeoutMsForStep(step)
         : timeoutMsForAction(step.action);
     try {
-      const part = await executeBatch(mini, {
+      const batchOpts = {
         timeoutMs,
         ...(opts.executeOpts && typeof opts.executeOpts === 'object'
           ? opts.executeOpts
           : {}),
-      });
+      };
+      let part = await executeBatch(mini, batchOpts);
+      part = await maybeRetryRegistryWarmingStep(part, () =>
+        executeBatch(mini, batchOpts),
+      );
       if (part && typeof part === 'object') {
         if (step.id) part._operator_step_id = step.id;
         if (step.action) part._operator_step_action = step.action;

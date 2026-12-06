@@ -10,13 +10,21 @@ import { batchCompleted } from './mcpIntakeContract.mjs';
 import { compactExecuteSummary } from './mcpCompactSummary.mjs';
 import { executeBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
+import { maybeRetryRegistryWarmingStep } from './mcpExecuteStepRetry.mjs';
 import {
   platformInboxFallbackBatch,
   platformIntakeInboxBatch,
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
 } from './mcpOpPresets.mjs';
-import { wgLoopBatch } from './mcpWgPresets.mjs';
+import {
+  compactPlanGetParams,
+  compactWorkNextParams,
+} from './mcpWgPresets.mjs';
+import {
+  firstFailedStepIndex,
+  stepsFromFailedEnvelope,
+} from './mcpBatchResume.mjs';
 import { buildIntakeArtifactFields } from './mcpIntakeArtifact.mjs';
 import { emitOpProgress } from './mcpOpProgress.mjs';
 
@@ -101,17 +109,29 @@ export function intakeInboxTimeoutMs() {
   );
 }
 
+/** Sequential step budget (single attempt per phase, default caps). */
+export function intakeSequentialBudgetMs() {
+  const inbox = skipInbox() ? 0 : intakeInboxTimeoutMs();
+  const tail =
+    intakeStepTimeoutMs('plan') +
+    intakeStepTimeoutMs('reports') +
+    intakeStepTimeoutMs('wg');
+  return intakeStepTimeoutMs('whoami') + inbox + tail;
+}
+
 /** Wall-clock cap for the whole phased intake (avoids ~4×HTTP retry × multi-phase hang). */
 export function intakeTotalTimeoutMs() {
-  return Math.max(
-    120_000,
-    Number(process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS || 180_000),
-  );
+  const env = Number(process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS || '');
+  if (Number.isFinite(env) && env > 0) {
+    return Math.max(120_000, env);
+  }
+  const slack = 20_000 + intakeMaxHttpAttempts() * 12_000;
+  return Math.max(180_000, intakeSequentialBudgetMs() + slack);
 }
 
 export function intakeMaxHttpAttempts() {
-  const n = Number(process.env.AGENTSTACK_MCP_INTAKE_HTTP_MAX_ATTEMPTS || 2);
-  return Math.max(1, Math.min(4, Number.isFinite(n) && n > 0 ? n : 2));
+  const n = Number(process.env.AGENTSTACK_MCP_INTAKE_HTTP_MAX_ATTEMPTS || 4);
+  return Math.max(1, Math.min(4, Number.isFinite(n) && n > 0 ? n : 4));
 }
 
 function intakeDeadlinePromise(ms, onFire) {
@@ -158,12 +178,13 @@ export function intakeDeadlineFailure(started) {
 }
 
 const TAIL_STEP_TIMEOUT_DEFAULTS = {
+  whoami: 30_000,
   plan: 30_000,
   reports: 45_000,
   wg: 120_000,
 };
 
-export function intakeTailStepTimeoutMs(stepId) {
+export function intakeStepTimeoutMs(stepId) {
   const envKey = `AGENTSTACK_MCP_INTAKE_${String(stepId).toUpperCase()}_TIMEOUT_MS`;
   const fromEnv = Number(process.env[envKey] || '');
   if (Number.isFinite(fromEnv) && fromEnv > 0) {
@@ -175,6 +196,11 @@ export function intakeTailStepTimeoutMs(stepId) {
     return Math.max(10_000, fallback);
   }
   return base;
+}
+
+/** @deprecated use intakeStepTimeoutMs */
+export function intakeTailStepTimeoutMs(stepId) {
+  return intakeStepTimeoutMs(stepId);
 }
 
 export function skipInbox() {
@@ -217,6 +243,37 @@ export function clientTimeoutEnvelope(goal, stepId, action) {
   };
 }
 
+/** Classify transport failures — do not label pool shed as client_timeout. */
+export function intakeStepErrorEnvelope(goal, stepId, action, err) {
+  const msg = String(err?.message || err);
+  const timedOut = /aborted|timeout/i.test(msg);
+  if (timedOut) {
+    return clientTimeoutEnvelope(goal, stepId, action);
+  }
+  const busy =
+    err?.code === 'mcp_server_busy' ||
+    /database_pool_saturated|pool_saturated|server_busy/i.test(msg);
+  const error_code = busy ? 'mcp_server_busy' : 'client_error';
+  return {
+    ok: false,
+    success: false,
+    partial_success: true,
+    failed_step: stepId,
+    failed_step_action: action,
+    failed_step_error_code: error_code,
+    steps: [
+      {
+        id: stepId,
+        action,
+        status: 'error',
+        error_code,
+        error_message: msg,
+      },
+    ],
+    options: { goal },
+  };
+}
+
 async function runInboxPhase(pid, httpOpts = {}) {
   if (skipInbox()) {
     phaseLog('intake: skip inbox (AGENTSTACK_MCP_INTAKE_SKIP_INBOX)');
@@ -231,56 +288,30 @@ async function runInboxPhase(pid, httpOpts = {}) {
       ...httpOpts,
     });
   } catch (err) {
-    const msg = String(err?.message || err);
-    const timedOut = /aborted|timeout/i.test(msg);
-    inbox = timedOut
-      ? clientTimeoutEnvelope(
-          'mcp-op intake inbox',
-          'inbox',
-          'bots.bus.inbox_operator_intake',
-        )
-      : {
-          ok: false,
-          success: false,
-          partial_success: true,
-          steps: [
-            {
-              id: 'inbox',
-              action: 'bots.bus.inbox_operator_intake',
-              status: 'error',
-              error_code: 'client_error',
-              error_message: msg,
-            },
-          ],
-        };
+    inbox = intakeStepErrorEnvelope(
+      'mcp-op intake inbox',
+      'inbox',
+      'bots.bus.inbox_operator_intake',
+      err,
+    );
   }
   let fallback;
   if (inboxActionNotFound(inbox)) {
     phaseLog('intake: inbox_operator_intake missing — fallback handles …');
     try {
-      fallback = await executeBatch(platformInboxFallbackBatch(pid), {
-        timeoutMs: intakeInboxTimeoutMs(),
-        maxAttempts: intakeMaxHttpAttempts(),
-        ...httpOpts,
+      fallback = await executeStepsSequential(platformInboxFallbackBatch(pid), {
+        onStep: (step) =>
+          phaseLog(`intake: fallback ${step.id || step.action} …`),
+        timeoutMsForStep: () => intakeInboxTimeoutMs(),
+        executeOpts: { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts },
       });
     } catch (err) {
-      const msg = String(err?.message || err);
-      const timedOut = /aborted|timeout/i.test(msg);
-      fallback = timedOut
-        ? clientTimeoutEnvelope('mcp-op intake inbox fallback', 'inbox-cursor-ops', 'bots.bus.inbox')
-        : {
-            ok: false,
-            success: false,
-            partial_success: true,
-            steps: [
-              {
-                id: 'inbox-fallback',
-                status: 'error',
-                error_code: 'client_error',
-                error_message: msg,
-              },
-            ],
-          };
+      fallback = intakeStepErrorEnvelope(
+        'mcp-op intake inbox fallback',
+        'inbox-fallback',
+        'bots.bus.inbox',
+        err,
+      );
     }
   }
   return { inbox, fallback, skipInbox: false };
@@ -292,7 +323,97 @@ function envFlag(name) {
 }
 
 function intakeTailCombinedBatchEnabled() {
-  return envFlag('AGENTSTACK_MCP_INTAKE_TAIL_COMBINED');
+  if (envFlag('AGENTSTACK_MCP_INTAKE_TAIL_COMBINED')) {
+    phaseLog(
+      'intake: AGENTSTACK_MCP_INTAKE_TAIL_COMBINED is deprecated — use default plan→reports→wg',
+    );
+    return true;
+  }
+  return false;
+}
+
+export function planRevisionFromIntakeResponse(res) {
+  const steps = responseSteps(res);
+  const planStep = steps.find(
+    (s) => s.id === 'plan' || s.action === 'agents.plan_get',
+  );
+  const data =
+    planStep?.result?.data ??
+    planStep?.result ??
+    (res?.completion?.completed?.[0] === 'agents.plan_get' ? res.data : null);
+  if (data && typeof data === 'object') {
+    const rev = data.revision ?? data.plan_revision ?? data.graph_revision;
+    const n = Number(rev);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return 0;
+}
+
+async function executeIntakeTailStep(pid, step, httpOpts = {}) {
+  const batch = {
+    context: { project_id: pid },
+    options: { stopOnError: true, goal: `mcp-op intake ${step.id}` },
+    steps: [step],
+  };
+  const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
+  const timeoutMs = intakeStepTimeoutMs(step.id);
+  phaseLog(`intake: ${step.id} (timeout ${timeoutMs}ms) …`);
+  try {
+    const batchOpts = { timeoutMs, ...execOpts };
+    let part = await executeBatch(batch, batchOpts);
+    part = await maybeRetryRegistryWarmingStep(part, () =>
+      executeBatch(batch, batchOpts),
+    );
+    return part;
+  } catch (err) {
+    const msg = String(err?.message || err);
+    return /aborted|timeout/i.test(msg)
+      ? clientTimeoutEnvelope(`mcp-op intake ${step.id}`, step.id, step.action)
+      : {
+          ok: false,
+          success: false,
+          partial_success: true,
+          steps: [
+            {
+              id: step.id,
+              action: step.action,
+              status: 'error',
+              error_code: 'client_error',
+              error_message: msg,
+            },
+          ],
+        };
+  }
+}
+
+export function tailNeedsResume(view) {
+  if (!view) return false;
+  return Boolean(stepsFromFailedEnvelope(view)?.length);
+}
+
+export async function resumeIntakeTailFromPartial(tailView, pid, httpOpts = {}) {
+  const resumeSteps = stepsFromFailedEnvelope(tailView);
+  if (!resumeSteps?.length) return tailView;
+  phaseLog(`intake: tail resume (${resumeSteps.length} step(s)) …`);
+  const resumed = await executeStepsSequential(
+    {
+      context: { project_id: pid },
+      options: { stopOnError: true, goal: 'mcp-op intake tail-resume' },
+      steps: resumeSteps,
+    },
+    {
+      executeOpts: { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts },
+      timeoutMsForStep: (step) =>
+        intakeStepTimeoutMs(step.id || step.action || 'wg'),
+    },
+  );
+  const prior = responseSteps(tailView);
+  const failIdx = firstFailedStepIndex(prior);
+  if (failIdx == null || failIdx <= 0) {
+    return mergeExecuteViews([tailView, resumed]);
+  }
+  const okPrefix = prior.slice(0, failIdx);
+  return mergeExecuteViews([{ ok: true, success: true, steps: okPrefix }, resumed]);
 }
 
 function intakeTailLegacySequentialEnabled() {
@@ -301,9 +422,9 @@ function intakeTailLegacySequentialEnabled() {
 
 /**
  * Tail: plan + backlog + work_next.
- * Default: reports alone, then plan+work_next one batch (G4 eligibility handoff).
- * AGENTSTACK_MCP_INTAKE_TAIL_COMBINED=1 — all three steps in one HTTP batch.
- * AGENTSTACK_MCP_INTAKE_TAIL_LEGACY=1 — three sequential HTTP calls (pre-2026-12).
+ * Default: plan → backlog_summary(plan_revision) → work_next (separate HTTP each).
+ * AGENTSTACK_MCP_INTAKE_TAIL_COMBINED=1 — deprecated monolithic tail batch.
+ * AGENTSTACK_MCP_INTAKE_TAIL_LEGACY=1 — platformIntakeTailBatch sequential (no revision handoff).
  */
 export async function runTailPhase(pid, httpOpts = {}) {
   const tailBatch = platformIntakeTailBatch(pid);
@@ -327,79 +448,39 @@ export async function runTailPhase(pid, httpOpts = {}) {
       executeOpts,
     });
   }
-  const reportsStep = tailBatch.steps.find((s) => s.id === 'reports');
-  const reportsBatch = {
-    context: tailBatch.context,
-    options: { stopOnError: true, goal: 'mcp-op intake reports' },
-    steps: reportsStep ? [reportsStep] : [],
-  };
-  const planWgBatch = {
-    ...wgLoopBatch(pid),
-    options: { stopOnError: true, goal: 'mcp-op intake plan+wg handoff' },
-  };
-  phaseLog(
-    `intake: reports (${intakeTailStepTimeoutMs('reports')}ms) then plan+wg handoff …`,
+  phaseLog('intake: tail plan → reports(plan_revision) → wg …');
+  const planRes = await executeIntakeTailStep(
+    pid,
+    {
+      id: 'plan',
+      action: 'agents.plan_get',
+      params: compactPlanGetParams(pid),
+    },
+    httpOpts,
   );
-  let reportsRes = null;
-  if (reportsBatch.steps.length) {
-    try {
-      reportsRes = await executeBatch(reportsBatch, {
-        timeoutMs: intakeTailStepTimeoutMs('reports'),
-        ...execOpts,
-      });
-    } catch (err) {
-      const msg = String(err?.message || err);
-      reportsRes = /aborted|timeout/i.test(msg)
-        ? clientTimeoutEnvelope(
-            'mcp-op intake reports',
-            'reports',
-            'diagnostics.reports.backlog_summary',
-          )
-        : {
-            ok: false,
-            success: false,
-            partial_success: true,
-            steps: [
-              {
-                id: 'reports',
-                action: 'diagnostics.reports.backlog_summary',
-                status: 'error',
-                error_code: 'client_error',
-                error_message: msg,
-              },
-            ],
-          };
-    }
-  }
-  let planWgRes;
-  try {
-    planWgRes = await executeBatch(planWgBatch, {
-      timeoutMs: Math.max(
-        intakeTailStepTimeoutMs('wg'),
-        intakeTailStepTimeoutMs('plan'),
-      ),
-      ...execOpts,
-    });
-  } catch (err) {
-    const msg = String(err?.message || err);
-    planWgRes = /aborted|timeout/i.test(msg)
-      ? clientTimeoutEnvelope('mcp-op intake plan+wg', 'wg', 'agents.work_next')
-      : {
-          ok: false,
-          success: false,
-          partial_success: true,
-          steps: [
-            {
-              id: 'wg',
-              action: 'agents.work_next',
-              status: 'error',
-              error_code: 'client_error',
-              error_message: msg,
-            },
-          ],
-        };
-  }
-  return mergeExecuteViews([reportsRes, planWgRes].filter(Boolean));
+  const planRev = planRevisionFromIntakeResponse(planRes);
+  const reportsRes = await executeIntakeTailStep(
+    pid,
+    {
+      id: 'reports',
+      action: 'diagnostics.reports.backlog_summary',
+      params: {
+        project_id: pid,
+        ...(planRev > 0 ? { plan_revision: planRev } : {}),
+      },
+    },
+    httpOpts,
+  );
+  const wgRes = await executeIntakeTailStep(
+    pid,
+    {
+      id: 'wg',
+      action: 'agents.work_next',
+      params: compactWorkNextParams(pid),
+    },
+    httpOpts,
+  );
+  return mergeExecuteViews([planRes, reportsRes, wgRes]);
 }
 
 export function intakeCollectionOk(merged, { fallback, skipInbox }) {
@@ -526,35 +607,27 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     const t0 = Date.now();
     try {
       whoami = await executeBatch(platformIntakeWhoamiBatch(pid), {
-        timeoutMs: 25_000,
+        timeoutMs: intakeStepTimeoutMs('whoami'),
         maxAttempts: intakeMaxHttpAttempts(),
         ...httpOpts,
       });
     } catch (err) {
-      const msg = String(err?.message || err);
-      whoami = /aborted|timeout/i.test(msg)
-        ? clientTimeoutEnvelope('mcp-op intake whoami', 'whoami', 'bots.bus.whoami')
-        : {
-            ok: false,
-            success: false,
-            partial_success: true,
-            steps: [
-              {
-                id: 'whoami',
-                action: 'bots.bus.whoami',
-                status: 'error',
-                error_code: 'client_error',
-                error_message: msg,
-              },
-            ],
-          };
+      whoami = intakeStepErrorEnvelope(
+        'mcp-op intake whoami',
+        'whoami',
+        'bots.bus.whoami',
+        err,
+      );
     }
     timings.whoami_ms = Date.now() - t0;
     const tInbox = Date.now();
     const { inbox, fallback, skipInbox: inboxSkipped } = await runInboxPhase(pid, httpOpts);
     timings.inbox_ms = Date.now() - tInbox;
     const tTail = Date.now();
-    const tail = await runTailPhase(pid, httpOpts);
+    let tail = await runTailPhase(pid, httpOpts);
+    if (tailNeedsResume(tail)) {
+      tail = await resumeIntakeTailFromPartial(tail, pid, httpOpts);
+    }
     timings.tail_ms = Date.now() - tTail;
     const raw = mergeExecuteViews([whoami, inbox, tail].filter(Boolean));
     const mergedForOk = mergeExecuteViews(

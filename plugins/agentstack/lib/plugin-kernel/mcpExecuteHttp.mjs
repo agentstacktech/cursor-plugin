@@ -11,6 +11,8 @@ import {
 } from './mcpFetchSignals.mjs';
 import {
   isRetryableMcpHttpStatus,
+  isRetryableMcpJsonRpcShed,
+  jsonRpcShedRetryDelayMs,
   retryDelayMs,
   sleep,
 } from './mcpTransportPolicy.mjs';
@@ -41,7 +43,7 @@ export async function postAgentstackToolsCall(
       4,
       Number.isFinite(envAttempts) && envAttempts > 0
         ? envAttempts
-        : Number(opts.maxAttempts ?? 2),
+        : Number(opts.maxAttempts ?? 4),
     ),
   );
   const envTimeout = Number(
@@ -53,9 +55,13 @@ export async function postAgentstackToolsCall(
     Math.max(8_000, Number(process.env.AGENTSTACK_MCP_CONNECT_TIMEOUT_MS || 25_000)),
   );
   let res;
+  let body;
+  let prevWasJsonShed = false;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const attemptTimeoutMs =
-      attempt > 0 && res != null && isRetryableMcpHttpStatus(res.status)
+      attempt > 0 &&
+      res != null &&
+      (isRetryableMcpHttpStatus(res.status) || prevWasJsonShed)
         ? connectBudgetMs
         : timeoutMs;
     const signal = mergeAbortSignals(attemptTimeoutMs, opts.signal);
@@ -70,10 +76,26 @@ export async function postAgentstackToolsCall(
       }),
       signal,
     });
-    if (res.ok || !isRetryableMcpHttpStatus(res.status) || attempt >= maxAttempts - 1) {
-      break;
+    const bodyReadMs = Math.min(
+      timeoutMs,
+      Math.max(5_000, Number(process.env.AGENTSTACK_MCP_BODY_READ_TIMEOUT_MS || 30_000)),
+    );
+    body = await readJsonBody(res, abortSignalTimeout(bodyReadMs));
+    const httpRetry =
+      !res.ok && isRetryableMcpHttpStatus(res.status) && attempt < maxAttempts - 1;
+    const jsonRpcRetry =
+      res.ok && isRetryableMcpJsonRpcShed(body) && attempt < maxAttempts - 1;
+    if (httpRetry) {
+      await sleep(retryDelayMs(res, attempt));
+      continue;
     }
-    await sleep(retryDelayMs(res, attempt));
+    if (jsonRpcRetry) {
+      await sleep(jsonRpcShedRetryDelayMs(body, res, attempt));
+      prevWasJsonShed = true;
+      continue;
+    }
+    prevWasJsonShed = false;
+    break;
   }
   if (!res.ok) {
     const trace = res.headers?.get?.('x-trace-id') || res.headers?.get?.('X-Trace-Id');
@@ -86,12 +108,12 @@ export async function postAgentstackToolsCall(
           : '';
     throw new Error(`tools/call HTTP ${res.status}${warmingHint}${traceHint}`);
   }
-  const bodyReadMs = Math.min(
-    timeoutMs,
-    Math.max(5_000, Number(process.env.AGENTSTACK_MCP_BODY_READ_TIMEOUT_MS || 30_000)),
-  );
-  const body = await readJsonBody(res, abortSignalTimeout(bodyReadMs));
   if (body?.error) {
+    if (isRetryableMcpJsonRpcShed(body)) {
+      const err = new Error(body.error.message || 'mcp_server_busy');
+      err.code = 'mcp_server_busy';
+      throw err;
+    }
     throw new Error(body.error.message || 'MCP JSON-RPC error');
   }
   if (body?.result?.isError !== false) {

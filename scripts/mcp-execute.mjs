@@ -494,8 +494,15 @@ async function main() {
     }
   }
   const baseUrl = resolveMcpBaseUrl(cfg);
+  const httpTimeoutMs = batchTimeoutMs(anchored);
+  const probeAction = String(anchored?.steps?.[0]?.action || '').trim();
+  if (process.env.AGENTSTACK_MCP_OP_VERBOSE !== '0') {
+    console.error(
+      `[mcp-execute] POST ${baseUrl.replace(/\/$/, '')}/mcp action=${probeAction || '(batch)'} timeoutMs=${httpTimeoutMs}`,
+    );
+  }
   const out = await postAgentstackExecute(baseUrl, authHeaders, anchored, {
-    timeoutMs: batchTimeoutMs(anchored),
+    timeoutMs: httpTimeoutMs,
   });
   const steps = out?.data?.steps ?? out?.steps;
   if (Array.isArray(steps)) {

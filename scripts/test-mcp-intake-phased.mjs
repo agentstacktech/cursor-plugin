@@ -4,20 +4,30 @@ import test from 'node:test';
 import {
   intakeCollectionOk,
   intakeMaxHttpAttempts,
+  intakeSequentialBudgetMs,
+  intakeStepErrorEnvelope,
   intakeTailStepTimeoutMs,
   intakeTotalTimeoutMs,
   mergeExecuteViews,
+  planRevisionFromIntakeResponse,
   removeStaleIntakeLockIfNeeded,
   responseSteps,
   synthesizeStepsFromWireEnvelope,
 } from './lib/mcpIntakePhased.mjs';
 import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
 
-test('intake total deadline default is 3 minutes not 7', () => {
+test('intake total deadline covers sequential step budget', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
+  const prevSkip = process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX;
   delete process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
-  assert.equal(intakeTotalTimeoutMs(), 180_000);
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX = '1';
+  const total = intakeTotalTimeoutMs();
+  assert.ok(total >= intakeSequentialBudgetMs());
+  assert.ok(total <= 900_000);
   if (prev !== undefined) process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS = prev;
+  else delete process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
+  if (prevSkip !== undefined) process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX = prevSkip;
+  else delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX;
 });
 
 test('intake total deadline and HTTP attempts are bounded', () => {
@@ -27,6 +37,7 @@ test('intake total deadline and HTTP attempts are bounded', () => {
 });
 
 test('tail step timeouts are bounded per step', () => {
+  assert.equal(intakeTailStepTimeoutMs('whoami'), 30_000);
   assert.equal(intakeTailStepTimeoutMs('plan'), 30_000);
   assert.equal(intakeTailStepTimeoutMs('reports'), 45_000);
   assert.equal(intakeTailStepTimeoutMs('wg'), 120_000);
@@ -98,6 +109,33 @@ test('intakeCollectionOk passes skip-inbox tail when wire v2 steps synthesized',
     intakeCollectionOk(merged, { fallback: null, skipInbox: true }),
     true,
   );
+});
+
+test('planRevisionFromIntakeResponse reads compact plan step', () => {
+  const rev = planRevisionFromIntakeResponse({
+    ok: true,
+    steps: [
+      {
+        id: 'plan',
+        status: 'success',
+        result: { data: { revision: 42 } },
+      },
+    ],
+  });
+  assert.equal(rev, 42);
+});
+
+test('intakeStepErrorEnvelope maps pool shed vs timeout', () => {
+  const busy = intakeStepErrorEnvelope('g', 'wg', 'agents.work_next', {
+    code: 'mcp_server_busy',
+    message: 'database_pool_saturated',
+  });
+  assert.equal(busy.failed_step_error_code, 'mcp_server_busy');
+  assert.equal(busy.steps[0].error_code, 'mcp_server_busy');
+  const to = intakeStepErrorEnvelope('g', 'wg', 'agents.work_next', {
+    message: 'The operation was aborted due to timeout',
+  });
+  assert.equal(to.failed_step_error_code, 'client_timeout');
 });
 
 test('mergeExecuteViews marks partial when any step errors', () => {

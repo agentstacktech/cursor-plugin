@@ -20,9 +20,26 @@ export function heavyOperatorTimeoutMs() {
   );
 }
 
+const LIGHT_PROBE_ACTIONS = new Set([
+  'system.ping',
+  'auth.get_profile',
+  'auth.me',
+  'discovery.list',
+]);
+
+function lightProbeTimeoutMs() {
+  return Math.max(
+    15_000,
+    Number(process.env.AGENTSTACK_MCP_PROBE_TIMEOUT_MS || 45_000),
+  );
+}
+
 /** agents.work_next / heavy sync execute steps */
 export function timeoutMsForAction(action) {
   const id = String(action || '');
+  if (LIGHT_PROBE_ACTIONS.has(id)) {
+    return lightProbeTimeoutMs();
+  }
   if (isHeavyMcpAction(id)) {
     return heavyOperatorTimeoutMs();
   }
@@ -47,7 +64,7 @@ export function batchTimeoutMs(batch) {
   if (!Array.isArray(steps) || steps.length === 0) {
     return defaultOperatorTimeoutMs();
   }
-  let max = defaultOperatorTimeoutMs();
+  let max = 15_000;
   for (const step of steps) {
     if (step?.action) {
       max = Math.max(max, timeoutMsForAction(step.action));

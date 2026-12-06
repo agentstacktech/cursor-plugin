@@ -9,11 +9,29 @@ export function compactPlanGetParams(pid, overrides = {}) {
   return { project_id: pid, detail: 'compact', limit: 1, ...overrides };
 }
 
+/** Rank-only compact poll — skips fleet, eligibility index, and pid=1 orphan audit. */
 export function compactWorkNextParams(pid, overrides = {}) {
   return {
     project_id: pid,
     detail: 'compact',
+    ...overrides,
+  };
+}
+
+/** When packet says fleet_skipped / claim path needs G2 eligibility. */
+export function workNextWithEligibilityParams(pid, overrides = {}) {
+  return {
+    ...compactWorkNextParams(pid),
+    detail: 'full',
     include_execution_eligibility: true,
+    ...overrides,
+  };
+}
+
+/** Orphan panel on demand — not on every intake/wg-loop (backlog_summary covers counts). */
+export function workNextWithOrphanExpandParams(pid, overrides = {}) {
+  return {
+    ...compactWorkNextParams(pid),
     expand: ['orphan_backlog_top3'],
     ...overrides,
   };

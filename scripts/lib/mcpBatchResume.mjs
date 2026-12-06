@@ -3,14 +3,24 @@
  */
 import { responseSteps } from './mcpIntakePhased.mjs';
 
+export function firstFailedStepIndex(steps) {
+  if (!Array.isArray(steps) || !steps.length) return null;
+  const idx = steps.findIndex((s) => s?.status === 'error');
+  return idx >= 0 ? idx : null;
+}
+
 export function stepsFromFailedEnvelope(envelope) {
   if (!envelope || typeof envelope !== 'object') return null;
-  const idx =
+  const steps = responseSteps(envelope);
+  if (!steps.length) return null;
+  let idx =
     envelope.failed_step_index ??
     envelope.data?.failed_step_index ??
     envelope.failed_step;
-  const steps = responseSteps(envelope);
-  if (idx == null || idx < 0 || !steps.length) return null;
+  if (idx == null) {
+    idx = firstFailedStepIndex(steps);
+  }
+  if (idx == null || idx < 0) return null;
   const n = Number(idx);
   if (!Number.isFinite(n) || n >= steps.length) return null;
   return steps.slice(n).map((s, i) => ({
