@@ -5,10 +5,32 @@
 import { stepResultData } from './mcpCompactSummary.mjs';
 import { responseSteps } from './mcpIntakePhased.mjs';
 
+function orphanCountFromWorkNext(view) {
+  const steps = responseSteps(view);
+  const wn = steps.find((s) => s?.action === 'agents.work_next');
+  if (!wn) return null;
+  const data = stepResultData(wn);
+  const payload = data?.data ?? data;
+  const panel = payload?.orphan_backlog_panel;
+  if (panel && Number.isFinite(Number(panel.orphan_count))) {
+    return Number(panel.orphan_count);
+  }
+  const limits = payload?.graph_limits;
+  return null;
+}
+
 function backlogFromView(view) {
   const steps = responseSteps(view);
   const step = steps.find((s) => s?.action === 'diagnostics.reports.backlog_summary');
-  if (!step) return { orphan_count: 0, top: [], suggested_ids: [] };
+  if (!step) {
+    const wnOrphans = orphanCountFromWorkNext(view);
+    return {
+      orphan_count: wnOrphans ?? 0,
+      top: [],
+      suggested_ids: [],
+      orphan_count_source: wnOrphans != null ? 'work_next_panel' : 'missing',
+    };
+  }
   const data = stepResultData(step);
   const payload = data?.data ?? data;
   const orphanReports = payload?.orphan_reports || [];
@@ -21,7 +43,18 @@ function backlogFromView(view) {
     suggestedIds.push(rid);
     if (top.length < 10) top.push(rid);
   }
-  return { orphan_count: orphanCount, top, suggested_ids: suggestedIds };
+  let orphanCountFinal = orphanCount;
+  const wnOrphans = orphanCountFromWorkNext(view);
+  if (wnOrphans != null && wnOrphans > orphanCountFinal) {
+    orphanCountFinal = wnOrphans;
+  }
+  return {
+    orphan_count: orphanCountFinal,
+    top,
+    suggested_ids: suggestedIds,
+    orphan_count_source: 'backlog_summary',
+    orphan_count_work_next: wnOrphans,
+  };
 }
 
 function pendingInboxFromView(view) {
@@ -47,7 +80,14 @@ export function buildIntakeArtifactFields(view, projectId) {
   const pending = pendingInboxFromView(view);
   return {
     project_id: projectId,
-    orphan_backlog: { orphan_count: backlog.orphan_count, top: backlog.top },
+    orphan_backlog: {
+      orphan_count: backlog.orphan_count,
+      top: backlog.top,
+      orphan_count_source: backlog.orphan_count_source,
+      ...(backlog.orphan_count_work_next != null
+        ? { orphan_count_work_next: backlog.orphan_count_work_next }
+        : {}),
+    },
     merged_actionable: {
       prefer,
       report_ids: backlog.suggested_ids,

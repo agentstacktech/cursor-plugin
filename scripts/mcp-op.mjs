@@ -53,7 +53,7 @@ import {
   planClaimParamsFromTail,
   planPatchParamsFromTail,
 } from './lib/mcpWorkGraphCli.mjs';
-import { ensureIfMatchRevision } from './lib/mcpWgRun.mjs';
+import { ensureClaimAgentId, ensureIfMatchRevision } from './lib/mcpWgRun.mjs';
 import {
   compactWorkNextParams,
   wgLoopBatch,
@@ -263,9 +263,14 @@ async function main() {
       }
       try {
         await ensureIfMatchRevision(projectId, claimParams, 'wg-claim');
+        await ensureClaimAgentId(projectId, claimParams, 'wg-claim');
       } catch (err) {
         if (err?.code === 'EREVISION') {
           console.error('Could not read plan revision — pass if_match_revision= or run wg-revision');
+          process.exit(2);
+        }
+        if (err?.code === 'EAGENT') {
+          console.error('Could not resolve fleet agent_id — pass agent_id= or create a live fleet agent');
           process.exit(2);
         }
         throw err;

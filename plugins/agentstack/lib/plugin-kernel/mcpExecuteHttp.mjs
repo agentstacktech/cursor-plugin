@@ -14,6 +14,7 @@ import {
   retryDelayMs,
   sleep,
 } from './mcpTransportPolicy.mjs';
+import { MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS } from '../../../../scripts/lib/mcpTransportBudgets.mjs';
 
 export const MCP_READ_TOOL_ALIAS = 'agentstack_read';
 
@@ -43,7 +44,9 @@ export async function postAgentstackToolsCall(
         : Number(opts.maxAttempts ?? 2),
     ),
   );
-  const envTimeout = Number(process.env.AGENTSTACK_MCP_FETCH_TIMEOUT_MS || 90_000);
+  const envTimeout = Number(
+    process.env.AGENTSTACK_MCP_FETCH_TIMEOUT_MS || MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS,
+  );
   const timeoutMs = Math.max(15_000, Number(opts.timeoutMs ?? envTimeout));
   const connectBudgetMs = Math.min(
     timeoutMs,

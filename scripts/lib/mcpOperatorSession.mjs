@@ -36,7 +36,17 @@ export async function executeBatch(batch, opts = {}) {
   const { headers, baseUrl } = await loadOperatorSession();
   const anchored = ensureDirectExecutionIntent(batch);
   const timeoutMs = opts.timeoutMs ?? batchTimeoutMs(anchored);
-  return postAgentstackExecute(baseUrl, headers, anchored, { ...opts, timeoutMs });
+  const result = await postAgentstackExecute(baseUrl, headers, anchored, {
+    ...opts,
+    timeoutMs,
+  });
+  const steps = anchored?.steps;
+  if (result && typeof result === 'object' && Array.isArray(steps) && steps.length === 1) {
+    const step = steps[0];
+    if (step?.id) result._operator_step_id = step.id;
+    if (step?.action) result._operator_step_action = step.action;
+  }
+  return result;
 }
 
 /** Read/evaluate channel — agentstack.read (fail-closed writes). */

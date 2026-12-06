@@ -16,6 +16,7 @@ import {
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
 } from './mcpOpPresets.mjs';
+import { wgLoopBatch } from './mcpWgPresets.mjs';
 import { buildIntakeArtifactFields } from './mcpIntakeArtifact.mjs';
 import { emitOpProgress } from './mcpOpProgress.mjs';
 
@@ -32,9 +33,55 @@ export function phaseLog(label) {
   emitOpProgress(`[mcp-op:phase] ${label}`, { mirror: _mirrorPhaseToStdout });
 }
 
+const INTAKE_STEP_ID_BY_ACTION = {
+  'bots.bus.whoami': 'whoami',
+  'bots.bus.inbox_operator_intake': 'inbox',
+  'agents.plan_get': 'plan',
+  'diagnostics.reports.backlog_summary': 'reports',
+  'agents.work_next': 'wg',
+};
+
+/** Wire envelope v2 collapses single-step batches — synthesize intake step rows. */
+export function synthesizeStepsFromWireEnvelope(response) {
+  if (!response || typeof response !== 'object') return null;
+  if (Array.isArray(response.steps) && response.steps.length > 0) return null;
+  if (Array.isArray(response.data?.steps) && response.data.steps.length > 0) {
+    return null;
+  }
+  const completed = response.completion?.completed;
+  if (!Array.isArray(completed) || completed.length !== 1) return null;
+  const action = String(completed[0] || '').trim();
+  if (!action) return null;
+  const stepId =
+    response._operator_step_id || INTAKE_STEP_ID_BY_ACTION[action] || action;
+  const failedIds = response.failed_step_ids;
+  const hasFailedIds = Array.isArray(failedIds) && failedIds.length > 0;
+  const statusFailed =
+    response.ok === false ||
+    response.success === false ||
+    hasFailedIds ||
+    String(response.status || '').toLowerCase() === 'error';
+  return [
+    {
+      id: stepId,
+      action,
+      status: statusFailed ? 'error' : 'success',
+      result:
+        response.data !== undefined && response.data !== null
+          ? { data: response.data }
+          : undefined,
+      error_code: response.failed_step_error_code || response.error_code,
+      error_message:
+        response.error_message || response.error || response.message,
+    },
+  ];
+}
+
 export function responseSteps(response) {
   if (Array.isArray(response?.steps)) return response.steps;
   if (Array.isArray(response?.data?.steps)) return response.data.steps;
+  const synthesized = synthesizeStepsFromWireEnvelope(response);
+  if (synthesized) return synthesized;
   return [];
 }
 
@@ -239,17 +286,120 @@ async function runInboxPhase(pid, httpOpts = {}) {
   return { inbox, fallback, skipInbox: false };
 }
 
-/** One HTTP call per tail step so a slow work_next does not block plan/reports. */
+function envFlag(name) {
+  const v = String(process.env[name] || '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
+function intakeTailCombinedBatchEnabled() {
+  return envFlag('AGENTSTACK_MCP_INTAKE_TAIL_COMBINED');
+}
+
+function intakeTailLegacySequentialEnabled() {
+  return envFlag('AGENTSTACK_MCP_INTAKE_TAIL_LEGACY');
+}
+
+/**
+ * Tail: plan + backlog + work_next.
+ * Default: reports alone, then plan+work_next one batch (G4 eligibility handoff).
+ * AGENTSTACK_MCP_INTAKE_TAIL_COMBINED=1 — all three steps in one HTTP batch.
+ * AGENTSTACK_MCP_INTAKE_TAIL_LEGACY=1 — three sequential HTTP calls (pre-2026-12).
+ */
 export async function runTailPhase(pid, httpOpts = {}) {
   const tailBatch = platformIntakeTailBatch(pid);
-  return executeStepsSequential(tailBatch, {
-    onStep: (step) => {
-      const timeoutMs = intakeTailStepTimeoutMs(step.id);
-      phaseLog(`intake: ${step.id} (timeout ${timeoutMs}ms) …`);
-    },
-    timeoutMsForStep: (step) => intakeTailStepTimeoutMs(step.id),
-    executeOpts: { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts },
-  });
+  const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
+  if (intakeTailCombinedBatchEnabled()) {
+    const timeoutMs = Math.max(
+      intakeTailStepTimeoutMs('wg'),
+      intakeTailStepTimeoutMs('plan'),
+      intakeTailStepTimeoutMs('reports'),
+    );
+    phaseLog(`intake: tail combined batch (timeout ${timeoutMs}ms) …`);
+    return executeBatch(tailBatch, { timeoutMs, ...execOpts });
+  }
+  if (intakeTailLegacySequentialEnabled()) {
+    return executeStepsSequential(tailBatch, {
+      onStep: (step) => {
+        const timeoutMs = intakeTailStepTimeoutMs(step.id);
+        phaseLog(`intake: ${step.id} (timeout ${timeoutMs}ms) …`);
+      },
+      timeoutMsForStep: (step) => intakeTailStepTimeoutMs(step.id),
+      executeOpts,
+    });
+  }
+  const reportsStep = tailBatch.steps.find((s) => s.id === 'reports');
+  const reportsBatch = {
+    context: tailBatch.context,
+    options: { stopOnError: true, goal: 'mcp-op intake reports' },
+    steps: reportsStep ? [reportsStep] : [],
+  };
+  const planWgBatch = {
+    ...wgLoopBatch(pid),
+    options: { stopOnError: true, goal: 'mcp-op intake plan+wg handoff' },
+  };
+  phaseLog(
+    `intake: reports (${intakeTailStepTimeoutMs('reports')}ms) then plan+wg handoff …`,
+  );
+  let reportsRes = null;
+  if (reportsBatch.steps.length) {
+    try {
+      reportsRes = await executeBatch(reportsBatch, {
+        timeoutMs: intakeTailStepTimeoutMs('reports'),
+        ...execOpts,
+      });
+    } catch (err) {
+      const msg = String(err?.message || err);
+      reportsRes = /aborted|timeout/i.test(msg)
+        ? clientTimeoutEnvelope(
+            'mcp-op intake reports',
+            'reports',
+            'diagnostics.reports.backlog_summary',
+          )
+        : {
+            ok: false,
+            success: false,
+            partial_success: true,
+            steps: [
+              {
+                id: 'reports',
+                action: 'diagnostics.reports.backlog_summary',
+                status: 'error',
+                error_code: 'client_error',
+                error_message: msg,
+              },
+            ],
+          };
+    }
+  }
+  let planWgRes;
+  try {
+    planWgRes = await executeBatch(planWgBatch, {
+      timeoutMs: Math.max(
+        intakeTailStepTimeoutMs('wg'),
+        intakeTailStepTimeoutMs('plan'),
+      ),
+      ...execOpts,
+    });
+  } catch (err) {
+    const msg = String(err?.message || err);
+    planWgRes = /aborted|timeout/i.test(msg)
+      ? clientTimeoutEnvelope('mcp-op intake plan+wg', 'wg', 'agents.work_next')
+      : {
+          ok: false,
+          success: false,
+          partial_success: true,
+          steps: [
+            {
+              id: 'wg',
+              action: 'agents.work_next',
+              status: 'error',
+              error_code: 'client_error',
+              error_message: msg,
+            },
+          ],
+        };
+  }
+  return mergeExecuteViews([reportsRes, planWgRes].filter(Boolean));
 }
 
 export function intakeCollectionOk(merged, { fallback, skipInbox }) {

@@ -1,12 +1,8 @@
 /** Phase 0 intake completion contract — shared by phased runner and tests. */
 
-const INTAKE_ACTION = 'bots.bus.inbox_operator_intake';
+import { responseSteps } from './mcpIntakePhased.mjs';
 
-function responseSteps(response) {
-  if (Array.isArray(response?.steps)) return response.steps;
-  if (Array.isArray(response?.data?.steps)) return response.data.steps;
-  return [];
-}
+const INTAKE_ACTION = 'bots.bus.inbox_operator_intake';
 
 export function batchCompleted(response) {
   if (

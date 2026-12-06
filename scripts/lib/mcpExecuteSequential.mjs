@@ -28,14 +28,17 @@ export async function executeStepsSequential(batch, opts = {}) {
         ? opts.timeoutMsForStep(step)
         : timeoutMsForAction(step.action);
     try {
-      parts.push(
-        await executeBatch(mini, {
-          timeoutMs,
-          ...(opts.executeOpts && typeof opts.executeOpts === 'object'
-            ? opts.executeOpts
-            : {}),
-        }),
-      );
+      const part = await executeBatch(mini, {
+        timeoutMs,
+        ...(opts.executeOpts && typeof opts.executeOpts === 'object'
+          ? opts.executeOpts
+          : {}),
+      });
+      if (part && typeof part === 'object') {
+        if (step.id) part._operator_step_id = step.id;
+        if (step.action) part._operator_step_action = step.action;
+      }
+      parts.push(part);
     } catch (err) {
       const msg = String(err?.message || err);
       const timedOut = /aborted|timeout/i.test(msg);
