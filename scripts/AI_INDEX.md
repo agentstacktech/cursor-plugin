@@ -49,6 +49,14 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [test-mcp-intake-artifact-schema.mjs](test-mcp-intake-artifact-schema.mjs) | merged_actionable |
 | [audit-stale-actions-sync.mjs](audit-stale-actions-sync.mjs) | stale-actions SoT |
 
+## Batch `options` (execute vs read)
+
+| Surface | Default | Notes |
+|---------|---------|--------|
+| `mcp-execute.mjs` / intake presets | `stopOnError: true` | Operator fail-fast — one failed step aborts the batch |
+| `agentstack.read` client | `continueOnError: true` optional | Multi-step read probes (e.g. two `system.ping`) — **do not** also set `stopOnError: true` |
+| Session pack | `apply_session_pack_defaults` on server | Fills `stopOnError` only when `continueOnError` is not true |
+
 ## Call flow (data plane)
 
 ```text

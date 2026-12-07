@@ -706,8 +706,35 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
         tail_execute: tail,
         fallback_execute: fallback,
       };
-      await mkdir(dirname(out), { recursive: true });
-      await writeFile(out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+      const dedupeMs = Math.max(
+        0,
+        Number(process.env.AGENTSTACK_MCP_INTAKE_ARTIFACT_DEDUPE_MS || 30_000),
+      );
+      let skipArtifactWrite = false;
+      if (dedupeMs > 0) {
+        try {
+          const prevRaw = await readFile(out, 'utf8');
+          const prev = JSON.parse(prevRaw);
+          const prevAt = Date.parse(String(prev.polled_at || ''));
+          if (
+            Number.isFinite(prevAt) &&
+            Date.now() - prevAt < dedupeMs &&
+            Boolean(prev.ok) === Boolean(collectionOk) &&
+            Number(prev.project_id) === Number(pid)
+          ) {
+            skipArtifactWrite = true;
+            phaseLog(
+              `intake: artifact dedupe skip (${Date.now() - prevAt}ms < ${dedupeMs}ms)`,
+            );
+          }
+        } catch {
+          /* cold path — write */
+        }
+      }
+      if (!skipArtifactWrite) {
+        await mkdir(dirname(out), { recursive: true });
+        await writeFile(out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+      }
     }
     const view = fallback ? mergeExecuteViews([whoami, fallback, tail]) : raw;
     const compact = compactExecuteSummary(view, { full });
