@@ -29,6 +29,14 @@ export function batchStepEffectiveMutates(action, params) {
   const act = String(action || '').trim();
   const p = params && typeof params === 'object' ? params : {};
 
+  if (act === 'agents.work_next') {
+    if (isTrueish(p.claim)) return true;
+    return false;
+  }
+  if (act === 'agents.ensure_agent') {
+    if (isTrueish(p.create)) return true;
+    return false;
+  }
   if (act === 'agents.plan_process_backlog') {
     const policy = String(p.auto_apply_policy || '').trim().toLowerCase();
     if (policy === 'safe' || policy === 'force') return true;
@@ -47,6 +55,10 @@ export function batchStepEffectiveMutates(action, params) {
     return true;
   }
   if (act === 'agents.plan_compaction_preview') {
+    return false;
+  }
+  if (act === 'diagnostics.reports.ingest_orphans') {
+    if (isFalseish(p.dry_run)) return true;
     return false;
   }
   if (act === 'script.put') {

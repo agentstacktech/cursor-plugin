@@ -13,16 +13,4 @@ export const MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS =
 /** Mirrors SDK `MCP_CLIENT_HEAVY_SYNC_TIMEOUT_MS`. */
 export const MCP_CLIENT_HEAVY_SYNC_TIMEOUT_MS = 195_000;
 
-const HEAVY_ACTIONS = new Set([
-  'agents.run',
-  'agents.work_next',
-  'bots.simulate',
-  'knowledge.playground',
-]);
-
-export function isHeavyMcpAction(action) {
-  const id = String(action || '');
-  if (HEAVY_ACTIONS.has(id)) return true;
-  if (id.startsWith('agents.plan_')) return true;
-  return false;
-}
+export { isHeavyMcpAction } from './mcpHeavyActionsSnapshot.mjs';

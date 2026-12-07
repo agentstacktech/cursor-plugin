@@ -1,3 +1,5 @@
+import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
+
 /**
  * Stable goal text for operator mutate batches (W2-05 / arch-goal-text-gating).
  */
@@ -5,10 +7,15 @@ export const INTAKE_MUTATE_SEMANTIC_GOAL = 'platform_intake_operator_mutate_v1';
 
 /** @param {object} batch execute batch */
 export function stampIntakeMutateSemantic(batch) {
-  const ctx = batch?.context && typeof batch.context === 'object' ? batch.context : {};
-  const opts = batch?.options && typeof batch.options === 'object' ? batch.options : {};
+  const anchored = ensureDirectExecutionIntent(
+    batch && typeof batch === 'object' ? batch : { steps: [] },
+  );
+  const ctx =
+    anchored?.context && typeof anchored.context === 'object' ? anchored.context : {};
+  const opts =
+    anchored?.options && typeof anchored.options === 'object' ? anchored.options : {};
   return {
-    ...batch,
+    ...anchored,
     context: {
       ...ctx,
       goal_text: INTAKE_MUTATE_SEMANTIC_GOAL,

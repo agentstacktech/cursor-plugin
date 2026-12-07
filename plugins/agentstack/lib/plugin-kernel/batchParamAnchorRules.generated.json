@@ -158,6 +158,26 @@
         "project_id": 1
       },
       "needs_anchor": false
+    },
+    {
+      "id": "ingest_orphans_dry_run",
+      "action": "diagnostics.reports.ingest_orphans",
+      "params": {
+        "project_id": 1,
+        "dry_run": true,
+        "limit": 5
+      },
+      "needs_anchor": false
+    },
+    {
+      "id": "ingest_orphans_apply",
+      "action": "diagnostics.reports.ingest_orphans",
+      "params": {
+        "project_id": 1,
+        "dry_run": false,
+        "limit": 5
+      },
+      "needs_anchor": true
     }
   ],
   "mutates_when_by_action": {

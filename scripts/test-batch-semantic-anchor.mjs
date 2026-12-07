@@ -35,6 +35,28 @@ const direct = ensureDirectExecutionIntent({
   ],
 });
 assert.equal(direct.options.execution_intent, 'direct');
+assert.equal(
+  batchNeedsSemanticAnchor(
+    [
+      {
+        action: 'diagnostics.reports.ingest_orphans',
+        params: { dry_run: false, limit: 5 },
+      },
+    ],
+    {},
+  ),
+  true,
+  'ingest_orphans apply must need anchor even on audit whitelist',
+);
+const ingestDirect = ensureDirectExecutionIntent({
+  steps: [
+    {
+      action: 'diagnostics.reports.ingest_orphans',
+      params: { project_id: 1, dry_run: false, limit: 5 },
+    },
+  ],
+});
+assert.equal(ingestDirect.options.execution_intent, 'direct');
 
 for (const row of verifyCanonicalCases(AUDIT_BATCH_ACTIONS)) {
   assert.equal(row.ok, true, `canonical case ${row.id}`);
