@@ -526,15 +526,19 @@ const invokedDirectly =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (invokedDirectly) {
-main().catch((e) => {
-  const msg = String(e?.message || e);
-  if (/not_authenticated|unauthorized/i.test(msg)) {
-    console.error(
-      `${msg}\nHint: plugin-agentstack-* needs Connect; hooks use this CLI with Device Code Bearer.`,
-    );
-  } else {
-    console.error(msg);
-  }
-  process.exit(1);
-});
+  main()
+    .then(() => {
+      process.exit(0);
+    })
+    .catch((e) => {
+      const msg = String(e?.message || e);
+      if (/not_authenticated|unauthorized/i.test(msg)) {
+        console.error(
+          `${msg}\nHint: plugin-agentstack-* needs Connect; hooks use this CLI with Device Code Bearer.`,
+        );
+      } else {
+        console.error(msg);
+      }
+      process.exit(1);
+    });
 }

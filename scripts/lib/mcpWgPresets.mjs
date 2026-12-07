@@ -18,6 +18,14 @@ export function compactWorkNextParams(pid, overrides = {}) {
   };
 }
 
+/**
+ * Second call after compact poll when packet needs claim/CAS (LIR-32 / W0-07).
+ * Compact `work_next` may set `fleet_skipped`; do not claim on that packet alone.
+ */
+export function workNextFullHydrateParams(pid, overrides = {}) {
+  return workNextWithEligibilityParams(pid, overrides);
+}
+
 /** When packet says fleet_skipped / claim path needs G2 eligibility. */
 export function workNextWithEligibilityParams(pid, overrides = {}) {
   return {

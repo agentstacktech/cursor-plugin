@@ -10,7 +10,8 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | File | Use |
 |------|-----|
 | [mcp-op.mjs](mcp-op.mjs) | **Primary** — intake, WG, safe-cycle, read-bootstrap, job-wait, bus |
-| [mcp-execute.mjs](mcp-execute.mjs) | Single action; `--async`, `--idempotency-key`, `--compact` |
+| [mcp-execute.mjs](mcp-execute.mjs) | Single action; `--async`, `--idempotency-key`, `--compact`; exits 0/1 when HTTP completes |
+| Repo [scripts/ops_kill_stale_agentstack_children.ps1](../../../scripts/ops_kill_stale_agentstack_children.ps1) | `npm run mcp:kill-stale` — orphan `mcp-execute` / pytest after Shell abort |
 | [smoke-operator-mcp.mjs](smoke-operator-mcp.mjs) | Post-deploy smoke chain |
 | [cursor_bus_intake.mjs](cursor_bus_intake.mjs) | Phase 0 artifact — phased intake |
 | [wg-apply-repair-plan.mjs](wg-apply-repair-plan.mjs) | Shim → `mcp-op repair-plan` |

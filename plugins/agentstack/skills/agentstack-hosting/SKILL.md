@@ -31,6 +31,7 @@ description: Use when the user wants to publish a static site, deploy HTML or ZI
 | `workspace.files.list` 422 `path` | Use **`prefix=`** (e.g. `src/adapters`) — `path` is legacy, coerced server-side | Repeat list with wrong param name |
 | `hosting.workspace.file.put` invalid `git_commit` | `git_commit=true` (default) · alias `git_auto_commit` | Omit commit when journal must update |
 | `journal_write_drift` on journal commit | Workspace changed since last `hosting.workspace.file.put` without journal commit — **re-run** `hosting.workspace.file.put` → `hosting.git.commit` (alias) → push `dev` → poll `hosting.site.build_status` with **`job_id`** | Blind push / skip commit |
+| Sync batch **>4** `hosting.workspace.file.put` | Recipe **`mcp_hosting_large_file_patch_v1`** or **`hosting.site.import_archive`** + one build; cap is **4 puts** per sync execute (`hosting_batch_put_cap_exceeded`) | Five+ puts in one `agentstack.execute` without `options.async=true` |
 
 Prompt **`agentstack_mcp_execute_hygiene`** · recipe **`mcp_operator_execute_hygiene_v1`** (describe / claim / batch guardrails).
 

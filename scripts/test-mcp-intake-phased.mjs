@@ -42,8 +42,8 @@ test('tail step timeouts are bounded per step', () => {
   delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
   delete process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
   assert.equal(intakeTailStepTimeoutMs('whoami'), 30_000);
-  assert.equal(intakeTailStepTimeoutMs('plan'), 30_000);
-  assert.equal(intakeTailStepTimeoutMs('reports'), 45_000);
+  assert.equal(intakeTailStepTimeoutMs('plan'), 120_000);
+  assert.equal(intakeTailStepTimeoutMs('reports'), 90_000);
   assert.equal(intakeTailStepTimeoutMs('wg'), 120_000);
   if (prevTail !== undefined) process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS = prevTail;
   else delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;

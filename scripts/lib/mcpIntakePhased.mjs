@@ -179,8 +179,8 @@ export function intakeDeadlineFailure(started) {
 
 const TAIL_STEP_TIMEOUT_DEFAULTS = {
   whoami: 30_000,
-  plan: 30_000,
-  reports: 45_000,
+  plan: 120_000,
+  reports: 90_000,
   wg: 120_000,
 };
 
