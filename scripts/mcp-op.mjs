@@ -106,6 +106,8 @@ Options:
   --full              Full JSON envelope (default: compact summary)
   --write-artifact    intake only: write docs/_generated/bus_intake_latest.json
   --skip-inbox        intake only: skip bots.bus.inbox_operator_intake (faster)
+  --tail-phased       intake only: plan → reports → wg as 3 HTTP calls (pool-degraded)
+  --tail-reports-only intake only: backlog_summary only (plan/work_next shed)
   --break-lock        intake only: remove stale single-flight lock if expired
   --through=gates|diff|promote  safe-cycle stop point
   --promote           safe-cycle: allow promote step (G0 gate reminder on stderr)
@@ -126,11 +128,25 @@ function parseArgv(argv) {
   return { ...base, steps };
 }
 
-async function runIntake(pid, { full, writeArtifact, out, skipInboxCli, breakLockCli }) {
+async function runIntake(pid, {
+  full,
+  writeArtifact,
+  out,
+  skipInboxCli,
+  tailPhasedCli,
+  tailReportsOnlyCli,
+  breakLockCli,
+}) {
   setIntakeStdoutMirror(true);
   phaseLog(`intake: cli invoked (progress file: ${opProgressLogPath()})`);
   if (skipInboxCli) {
     process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX = '1';
+  }
+  if (tailPhasedCli) {
+    process.env.AGENTSTACK_MCP_INTAKE_TAIL_PHASED_HTTP = '1';
+  }
+  if (tailReportsOnlyCli) {
+    process.env.AGENTSTACK_MCP_INTAKE_TAIL_REPORTS_ONLY = '1';
   }
   const result = await runPhasedIntake(pid, {
     full,
@@ -157,6 +173,8 @@ async function main() {
     full,
     writeArtifact,
     skipInboxCli,
+    tailPhasedCli,
+    tailReportsOnlyCli,
     breakLockCli,
     throughSafeCycle,
     allowPromote,
@@ -175,6 +193,8 @@ async function main() {
         writeArtifact,
         out,
         skipInboxCli,
+        tailPhasedCli,
+        tailReportsOnlyCli,
         breakLockCli,
       });
       return;
@@ -460,11 +480,14 @@ async function main() {
     case 'ingest-orphans': {
       const io = paramsFromTail(projectId, tail);
       if (io.dry_run === undefined) io.dry_run = true;
-      batch = singleActionBatch(
-        'diagnostics.reports.ingest_orphans',
-        io,
-        projectId,
-        'mcp-op ingest-orphans',
+      const { stampIntakeMutateSemantic } = await import('./lib/mcpIntakeSemanticAnchor.mjs');
+      batch = stampIntakeMutateSemantic(
+        singleActionBatch(
+          'diagnostics.reports.ingest_orphans',
+          io,
+          projectId,
+          'mcp-op ingest-orphans',
+        ),
       );
       break;
     }

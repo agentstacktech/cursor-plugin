@@ -26,6 +26,8 @@ export function parseMcpOpArgv(argv, hooks = {}) {
   let full = false;
   let writeArtifact = false;
   let skipInboxCli = false;
+  let tailPhasedCli = false;
+  let tailReportsOnlyCli = false;
   let breakLockCli = false;
   let throughSafeCycle = 'gates';
   let allowPromote = false;
@@ -58,6 +60,16 @@ export function parseMcpOpArgv(argv, hooks = {}) {
     }
     if (a === '--skip-inbox') {
       skipInboxCli = true;
+      i += 1;
+      continue;
+    }
+    if (a === '--tail-phased') {
+      tailPhasedCli = true;
+      i += 1;
+      continue;
+    }
+    if (a === '--tail-reports-only') {
+      tailReportsOnlyCli = true;
       i += 1;
       continue;
     }
@@ -106,6 +118,8 @@ export function parseMcpOpArgv(argv, hooks = {}) {
     full,
     writeArtifact,
     skipInboxCli,
+    tailPhasedCli,
+    tailReportsOnlyCli,
     breakLockCli,
     throughSafeCycle,
     allowPromote,

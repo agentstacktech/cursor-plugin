@@ -21,6 +21,18 @@ test('parseMcpOpArgv advances on standalone flags', () => {
   assert.equal(p.projectId, 2);
 });
 
+test('parseMcpOpArgv tail degraded flags', () => {
+  const p = parseMcpOpArgv([
+    'intake',
+    '--tail-phased',
+    '--tail-reports-only',
+    '--skip-inbox',
+  ]);
+  assert.equal(p.tailPhasedCli, true);
+  assert.equal(p.tailReportsOnlyCli, true);
+  assert.equal(p.skipInboxCli, true);
+});
+
 test('parseMcpOpArgv --step collects chunks via hook', () => {
   const chunks = [];
   const p = parseMcpOpArgv(
@@ -32,16 +44,21 @@ test('parseMcpOpArgv --step collects chunks via hook', () => {
   assert.deepEqual(chunks[0], ['agents.plan_get', 'detail=compact']);
 });
 
-test('intake --skip-inbox completes end-to-end', async () => {
+test('intake --tail-reports-only completes under degraded budget', async () => {
   let stdout = '';
   try {
     const out = await execFileAsync(
       process.execPath,
-      [mcpOp, 'intake', '--skip-inbox', '--project-id', '1'],
+      [mcpOp, 'intake', '--skip-inbox', '--tail-reports-only', '--project-id', '1'],
       {
         cwd: join(here, '../../..'),
-        timeout: 120_000,
+        timeout: 90_000,
         maxBuffer: 8 * 1024 * 1024,
+        env: {
+          ...process.env,
+          AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS: '',
+          AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS: '120000',
+        },
       },
     );
     stdout = out.stdout;
@@ -53,7 +70,7 @@ test('intake --skip-inbox completes end-to-end', async () => {
   const payload = JSON.parse(jsonChunk);
   assert.equal(typeof payload.ok, 'boolean');
   assert.ok(payload.timings_ms?.total != null);
-  assert.ok(payload.timings_ms.total < 115_000);
+  assert.ok(payload.timings_ms.total < 85_000);
   assert.ok(
     payload.progress_log || typeof payload.timings_ms?.total === 'number',
     'intake payload should include timings (and progress_log when piped)',

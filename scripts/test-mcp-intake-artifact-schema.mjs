@@ -36,3 +36,22 @@ test('buildIntakeArtifactFields prefers orphan_ingest when orphans exist', () =>
   assert.equal(fields.merged_actionable.prefer, 'orphan_ingest');
   assert.deepEqual(fields.merged_actionable.suggested_report_ids, ['rpt-a', 'rpt-b']);
 });
+
+test('buildIntakeArtifactFields exposes plan_revision_at_intake from plan_get step', () => {
+  const view = {
+    steps: [
+      {
+        action: 'agents.plan_get',
+        status: 'success',
+        result: { data: { revision: 1667, graph_revision: 1667 } },
+      },
+      {
+        action: 'agents.work_next',
+        status: 'success',
+        result: { data: { graph_revision: 1668 } },
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.plan_revision_at_intake, 1667);
+});

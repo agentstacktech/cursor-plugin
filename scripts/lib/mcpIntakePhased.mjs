@@ -420,35 +420,69 @@ function intakeTailLegacySequentialEnabled() {
   return envFlag('AGENTSTACK_MCP_INTAKE_TAIL_LEGACY');
 }
 
+function intakeTailPhasedRevisionEnabled() {
+  return envFlag('AGENTSTACK_MCP_INTAKE_TAIL_PHASED_HTTP');
+}
+
+function intakeTailReportsOnlyEnabled() {
+  return envFlag('AGENTSTACK_MCP_INTAKE_TAIL_REPORTS_ONLY');
+}
+
+/** Exposed for tests / operator docs (pool shed on plan_get/work_next). */
+export function intakeTailReportsOnly() {
+  return intakeTailReportsOnlyEnabled();
+}
+
 /**
  * Tail: plan + backlog + work_next.
- * Default: plan → backlog_summary(plan_revision) → work_next (separate HTTP each).
- * AGENTSTACK_MCP_INTAKE_TAIL_COMBINED=1 — deprecated monolithic tail batch.
- * AGENTSTACK_MCP_INTAKE_TAIL_LEGACY=1 — platformIntakeTailBatch sequential (no revision handoff).
+ * Default: single HTTP handoff batch (server WG batch stamp).
+ * AGENTSTACK_MCP_INTAKE_TAIL_PHASED_HTTP=1 — plan → reports(plan_revision) → wg(graph_revision) (3× HTTP).
+ * AGENTSTACK_MCP_INTAKE_TAIL_LEGACY=1 — sequential batch steps without cross-step revision pass-through.
+ * AGENTSTACK_MCP_INTAKE_TAIL_COMBINED=1 — deprecated alias for single HTTP batch.
  */
 export async function runTailPhase(pid, httpOpts = {}) {
+  if (intakeTailReportsOnlyEnabled()) {
+    phaseLog('intake: tail reports-only (skip plan/work_next under pool shed) …');
+    return executeIntakeTailStep(
+      pid,
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        params: { project_id: pid },
+      },
+      httpOpts,
+    );
+  }
   const tailBatch = platformIntakeTailBatch(pid);
   const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
-  if (intakeTailCombinedBatchEnabled()) {
-    const timeoutMs = Math.max(
-      intakeTailStepTimeoutMs('wg'),
-      intakeTailStepTimeoutMs('plan'),
-      intakeTailStepTimeoutMs('reports'),
-    );
-    phaseLog(`intake: tail combined batch (timeout ${timeoutMs}ms) …`);
-    return executeBatch(tailBatch, { timeoutMs, ...execOpts });
+  const timeoutMs = Math.max(
+    intakeTailStepTimeoutMs('wg'),
+    intakeTailStepTimeoutMs('plan'),
+    intakeTailStepTimeoutMs('reports'),
+  );
+  if (intakeTailPhasedRevisionEnabled()) {
+    return runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts);
   }
   if (intakeTailLegacySequentialEnabled()) {
     return executeStepsSequential(tailBatch, {
       onStep: (step) => {
-        const timeoutMs = intakeTailStepTimeoutMs(step.id);
-        phaseLog(`intake: ${step.id} (timeout ${timeoutMs}ms) …`);
+        const stepTimeoutMs = intakeTailStepTimeoutMs(step.id);
+        phaseLog(`intake: ${step.id} (timeout ${stepTimeoutMs}ms) …`);
       },
       timeoutMsForStep: (step) => intakeTailStepTimeoutMs(step.id),
       executeOpts,
     });
   }
-  phaseLog('intake: tail plan → reports(plan_revision) → wg …');
+  if (intakeTailCombinedBatchEnabled()) {
+    phaseLog(`intake: tail combined batch (deprecated env, timeout ${timeoutMs}ms) …`);
+    return executeBatch(tailBatch, { timeoutMs, ...execOpts });
+  }
+  phaseLog(`intake: tail handoff batch (single HTTP, timeout ${timeoutMs}ms) …`);
+  return executeBatch(tailBatch, { timeoutMs, ...execOpts });
+}
+
+async function runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts = {}) {
+  phaseLog('intake: tail plan → reports(plan_revision) → wg (legacy revision handoff) …');
   const planRes = await executeIntakeTailStep(
     pid,
     {
@@ -476,17 +510,29 @@ export async function runTailPhase(pid, httpOpts = {}) {
     {
       id: 'wg',
       action: 'agents.work_next',
-      params: compactWorkNextParams(pid),
+      params: compactWorkNextParams(pid, {
+        ...(planRev > 0 ? { graph_revision: planRev, plan_revision: planRev } : {}),
+      }),
     },
     httpOpts,
   );
   return mergeExecuteViews([planRes, reportsRes, wgRes]);
 }
 
-export function intakeCollectionOk(merged, { fallback, skipInbox }) {
+export function intakeCollectionOk(merged, { fallback, skipInbox, tailReportsOnly }) {
   if (fallback) {
     const steps = responseSteps(fallback);
     return steps.length > 0 && steps.every((step) => step?.status === 'success');
+  }
+  const reportsOnly = tailReportsOnly || intakeTailReportsOnlyEnabled();
+  if (reportsOnly) {
+    const steps = responseSteps(merged);
+    const reports = steps.find(
+      (s) =>
+        s?.id === 'reports' ||
+        s?.action === 'diagnostics.reports.backlog_summary',
+    );
+    return reports?.status === 'success';
   }
   if (skipInbox) {
     const steps = responseSteps(merged);
@@ -633,9 +679,11 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     const mergedForOk = mergeExecuteViews(
       fallback ? [whoami, fallback, tail] : [whoami, inbox, tail].filter(Boolean),
     );
+    const tailReportsOnly = intakeTailReportsOnlyEnabled();
     const collectionOk = intakeCollectionOk(mergedForOk, {
       fallback,
       skipInbox: inboxSkipped,
+      tailReportsOnly,
     });
     if (writeArtifact && out) {
       const viewForArtifact = fallback ? mergeExecuteViews([whoami, fallback, tail]) : raw;
@@ -649,6 +697,7 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
         intake_timings_ms: timings,
         intake_elapsed_ms: Date.now() - started,
         intake_skip_inbox: inboxSkipped || undefined,
+        intake_tail_reports_only: tailReportsOnly || undefined,
         intake_fallback: fallback ? { reason: 'action_not_found' } : undefined,
         ...artifactExtra,
         execute: raw,

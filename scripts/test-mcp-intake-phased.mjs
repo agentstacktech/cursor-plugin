@@ -37,10 +37,18 @@ test('intake total deadline and HTTP attempts are bounded', () => {
 });
 
 test('tail step timeouts are bounded per step', () => {
+  const prevTail = process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
+  const prevPlan = process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
+  delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
+  delete process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
   assert.equal(intakeTailStepTimeoutMs('whoami'), 30_000);
   assert.equal(intakeTailStepTimeoutMs('plan'), 30_000);
   assert.equal(intakeTailStepTimeoutMs('reports'), 45_000);
   assert.equal(intakeTailStepTimeoutMs('wg'), 120_000);
+  if (prevTail !== undefined) process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS = prevTail;
+  else delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
+  if (prevPlan !== undefined) process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS = prevPlan;
+  else delete process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
 });
 
 test('batchTimeoutMs uses heaviest step in batch', () => {
@@ -149,4 +157,23 @@ test('mergeExecuteViews marks partial when any step errors', () => {
   assert.equal(merged.ok, false);
   assert.equal(merged.partial_success, true);
   assert.equal(merged.steps.length, 2);
+});
+
+test('intakeCollectionOk passes tail-reports-only when backlog step succeeds', () => {
+  const merged = mergeExecuteViews([
+    {
+      ok: true,
+      _operator_step_id: 'reports',
+      completion: { completed: ['diagnostics.reports.backlog_summary'] },
+      data: { orphan_count: 2 },
+    },
+  ]);
+  assert.equal(
+    intakeCollectionOk(merged, {
+      fallback: null,
+      skipInbox: true,
+      tailReportsOnly: true,
+    }),
+    true,
+  );
 });

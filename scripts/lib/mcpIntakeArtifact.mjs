@@ -3,7 +3,19 @@
  * @see deploy/vps/scripts/_bus_intake_batch.py assemble_bus_intake_snapshot
  */
 import { stepResultData } from './mcpCompactSummary.mjs';
-import { responseSteps } from './mcpIntakePhased.mjs';
+import {
+  planRevisionFromIntakeResponse,
+  responseSteps,
+} from './mcpIntakePhased.mjs';
+
+function revisionFromStep(step) {
+  if (!step) return { plan_revision: null, graph_revision: null };
+  const data = stepResultData(step);
+  const payload = data?.data ?? data;
+  const rev = Number(payload?.plan_revision ?? payload?.graph_revision ?? payload?.revision ?? 0);
+  const n = Number.isFinite(rev) && rev >= 0 ? rev : null;
+  return { plan_revision: n, graph_revision: n };
+}
 
 function orphanCountFromWorkNext(view) {
   const steps = responseSteps(view);
@@ -75,11 +87,26 @@ function pendingInboxFromView(view) {
  * @param {number} projectId
  */
 export function buildIntakeArtifactFields(view, projectId) {
+  const steps = responseSteps(view);
+  const planRevN = planRevisionFromIntakeResponse({ ok: true, steps });
+  const planStep = steps.find((s) => s?.action === 'agents.plan_get');
+  const planOnlyRev = revisionFromStep(planStep);
+  const wgStep = steps.find((s) => s?.action === 'agents.work_next');
+  const wgRev = revisionFromStep(wgStep);
+  const planRev = {
+    plan_revision: planRevN > 0 ? planRevN : null,
+    graph_revision: planRevN > 0 ? planRevN : null,
+  };
+  const planRevisionAtIntake =
+    planOnlyRev.plan_revision ?? planOnlyRev.graph_revision ?? planRev.plan_revision;
   const backlog = backlogFromView(view);
   const prefer = backlog.orphan_count > 0 ? 'orphan_ingest' : 'work_next';
   const pending = pendingInboxFromView(view);
   return {
     project_id: projectId,
+    plan_revision: wgRev.plan_revision ?? planRev.plan_revision,
+    graph_revision: wgRev.graph_revision ?? planRev.graph_revision,
+    plan_revision_at_intake: planRevisionAtIntake,
     orphan_backlog: {
       orphan_count: backlog.orphan_count,
       top: backlog.top,
