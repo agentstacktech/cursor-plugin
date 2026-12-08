@@ -47,11 +47,13 @@ import {
   normalizeNotifyChannel,
 } from './lib/mcpBusNotify.mjs';
 import { paramsFromTail } from './lib/mcpOpParams.mjs';
+import { warmOperatorProjectVisibility } from './lib/mcpOperatorProjectWarm.mjs';
 import { emitOpProgress, opProgressLogPath } from './lib/mcpOpProgress.mjs';
 import { planRevisionFromExecute } from './lib/mcpOpStepData.mjs';
 import {
   planClaimParamsFromTail,
   planPatchParamsFromTail,
+  planOperatorCloseParamsFromTail,
 } from './lib/mcpWorkGraphCli.mjs';
 import { ensureClaimAgentId, ensureIfMatchRevision } from './lib/mcpWgRun.mjs';
 import {
@@ -80,6 +82,7 @@ Commands:
   wg-cleanup-apply    agents.plan_cleanup_apply (dry_run=true default; dry_run=false + revision for apply)
   wg-claim|claim      plan_claim (+ auto if_match_revision prefetch)
   wg-patch|patch      plan_patch (--ops-file | --ops JSON + if_match_revision)
+  wg-operator-close   operator_complete ops (node_id= evidence= [from_status=])
   wg-body             plan_get detail=body node_id=… max_depth=0
   plan-execute        agents.plan_execute (plan_execute_mode)
   repair-plan         propose+apply repair_plan node_id=…
@@ -300,6 +303,45 @@ async function main() {
         claimParams,
         projectId,
         'mcp-op wg-claim',
+      );
+      break;
+    }
+    case 'wg-operator-close': {
+      let closeParams;
+      try {
+        closeParams = await planOperatorCloseParamsFromTail(projectId, tail, {
+          prefetchStatus: !tail.some((a) => a.startsWith('from_status=')),
+        });
+      } catch (err) {
+        if (err?.code === 'EARGS') {
+          console.error(
+            'wg-operator-close requires node_id=<id> evidence=<gate note> [from_status=ready|verifying|…]',
+          );
+          process.exit(2);
+        }
+        throw err;
+      }
+      try {
+        await ensureIfMatchRevision(projectId, closeParams, 'wg-operator-close');
+      } catch (err) {
+        if (err?.code === 'EBUSY') {
+          console.error(err.message);
+          console.error(
+            'Or pass if_match_revision= from intake (docs/_generated/bus_intake_latest.json plan_revision) when graph is shed',
+          );
+          process.exit(2);
+        }
+        if (err?.code === 'EREVISION') {
+          console.error('Could not read plan revision — pass if_match_revision=');
+          process.exit(2);
+        }
+        throw err;
+      }
+      batch = singleActionBatch(
+        'agents.plan_patch',
+        closeParams,
+        projectId,
+        'mcp-op wg-operator-close',
       );
       break;
     }
@@ -547,16 +589,19 @@ async function main() {
     }
     case 'ack': {
       const params = paramsFromTail(projectId, tail);
+      await warmOperatorProjectVisibility(projectId);
       batch = singleActionBatch('bots.bus.ack', params, projectId, 'mcp-op ack');
       break;
     }
     case 'reply': {
       const params = await busActionParamsFromTail(projectId, tail);
+      await warmOperatorProjectVisibility(projectId);
       batch = singleActionBatch('bots.bus.reply', params, projectId, 'mcp-op reply');
       break;
     }
     case 'ask': {
       const params = await busActionParamsFromTail(projectId, tail);
+      await warmOperatorProjectVisibility(projectId);
       batch = singleActionBatch('bots.bus.ask', params, projectId, 'mcp-op ask');
       break;
     }

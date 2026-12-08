@@ -55,6 +55,9 @@ export function timeoutMsForAction(action) {
   if (id === 'bots.bus.whoami') {
     return Math.max(20_000, 45_000);
   }
+  if (id === 'agents.plan_patch' || id === 'agents.plan_cleanup_apply') {
+    return heavyOperatorTimeoutMs();
+  }
   return defaultOperatorTimeoutMs();
 }
 

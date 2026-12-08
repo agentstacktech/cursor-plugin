@@ -30,8 +30,12 @@ description: Use when the user wants to publish a static site, deploy HTML or ZI
 | `module_not_resolved` prod only / dev green | Recipe **`mcp_hosting_build_fail_triage_v1`** · `workspace.files.list` **`prefix=src`** · journal vs stale `*-main` tree | Patch live `/s/` or blind `target=prod` |
 | `workspace.files.list` 422 `path` | Use **`prefix=`** (e.g. `src/adapters`) — `path` is legacy, coerced server-side | Repeat list with wrong param name |
 | `hosting.workspace.file.put` invalid `git_commit` | `git_commit=true` (default) · alias `git_auto_commit` | Omit commit when journal must update |
+| 2–4 puts in one sync execute | Allowed (`HOSTING_SYNC_MULTI_PUT_CAP=4`); not `mcp_sync_heavy_limit` | 5+ puts: split executes or `--split-hosting-puts` on `mcp-execute.mjs` |
+| `mcp_sync_heavy_limit` with `hosting.deploy_files` | One deploy_files per sync execute | Do not pair with `context.get` / generation.diff in same batch |
 | `journal_write_drift` on journal commit | Workspace changed since last `hosting.workspace.file.put` without journal commit — **re-run** `hosting.workspace.file.put` → `hosting.git.commit` (alias) → push `dev` → poll `hosting.site.build_status` with **`job_id`** | Blind push / skip commit |
 | Sync batch **>4** `hosting.workspace.file.put` | Recipe **`mcp_hosting_large_file_patch_v1`** or **`hosting.site.import_archive`** + one build; cap is **4 puts** per sync execute (`hosting_batch_put_cap_exceeded`) | Five+ puts in one `agentstack.execute` without `options.async=true` |
+| `revision_conflict` on `hosting.bucket.file.patch` | SDK **`executeHostedFilePatchCas`** (`get` sha → `patch` with `expected_sha256`, retry) | Resending stale sha in a multi-file loop |
+| `git_repo_missing` on status vs empty log | Both return **`journal_initialized: false`** + `next_actions` → `hosting.git.init` | Treating `hosting.git.log` ok as healthy journal |
 
 Prompt **`agentstack_mcp_execute_hygiene`** · recipe **`mcp_operator_execute_hygiene_v1`** (describe / claim / batch guardrails).
 
@@ -62,6 +66,7 @@ The AgentStack workspace is several git roots. Run git in the package that owns 
 6. Vite: `site.build.yaml` must use **`npx vite build --base ./`** for subpath hosting gates.
 7. Docs: `docs/golden-paths/HOSTING_GOLDEN_PATHS.md` · `docs/sdk/HOSTED_WORKSPACE_INTEGRATOR.md` · `discovery.describe` on `hosting.git.*` exposes `HOSTING_GIT_JOURNAL_FLOW`, `HOSTING_BATCH_SEMANTIC_ANCHOR`, `HOSTING_SUBMODULE_LINK_MISSING`.
 8. Headless build enqueue: `node provided_plugins/cursor-plugin/scripts/mcp-execute.mjs --project-id <pid> --execution-intent direct hosting.site.build …`; poll `build_status` in a **separate** execute.
+9. **Patch → commit → build (journal `git_dirty`):** after `hosting.workspace.file.put` / patch with deferred journal paths, run **`hosting.git.commit`** on porcelain paths (or a dedicated put execute with batch-finalize), then **`hosting.site.build`** in the **next** sync execute — never pair puts and build in one batch (`hosting_batch_build_saga_order`). Recovery ladder is on `hosting.site.build` wire when porcelain is dirty.
 
 ## Guidance (headless)
 

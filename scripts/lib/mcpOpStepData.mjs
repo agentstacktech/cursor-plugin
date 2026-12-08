@@ -25,6 +25,45 @@ export function planRevisionFromData(data) {
 }
 
 /** Single-step or multi-step execute envelope. */
+/**
+ * Read WG node status from a plan_get slice (node_id + max_depth).
+ * @param {unknown} data
+ * @param {string} nodeId
+ */
+export function nodeStatusFromPlanGetData(data, nodeId) {
+  if (!data || typeof data !== 'object' || !nodeId) return undefined;
+  const nid = String(nodeId).trim();
+  const row = data;
+  const metricsNode = row.metrics?.focus_node ?? row.metrics?.node;
+  if (metricsNode && String(metricsNode.id || metricsNode.node_id || '') === nid) {
+    const st = metricsNode.status;
+    if (st) return String(st);
+  }
+  const nodes = row.nodes;
+  if (nodes && typeof nodes === 'object' && !Array.isArray(nodes)) {
+    const hit = nodes[nid] ?? nodes[nid.replace(/^rpt-/, '')];
+    if (hit?.status) return String(hit.status);
+  }
+  if (Array.isArray(row.cards)) {
+    const card = row.cards.find((c) => String(c?.id || c?.node_id || '') === nid);
+    if (card?.status) return String(card.status);
+  }
+  if (Array.isArray(row.items)) {
+    const item = row.items.find((c) => String(c?.id || c?.node_id || '') === nid);
+    if (item?.status) return String(item.status);
+  }
+  const tasks = row.task_list?.tasks;
+  if (Array.isArray(tasks)) {
+    const task = tasks.find((c) => String(c?.id || c?.node_id || '') === nid);
+    if (task?.status) return String(task.status);
+  }
+  const shapeNodes = row.shape?.nodes;
+  if (shapeNodes && typeof shapeNodes === 'object' && shapeNodes[nid]?.status) {
+    return String(shapeNodes[nid].status);
+  }
+  return undefined;
+}
+
 export function planRevisionFromExecute(executeResponse) {
   const steps = responseSteps(executeResponse);
   for (const step of steps) {

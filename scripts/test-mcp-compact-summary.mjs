@@ -69,3 +69,35 @@ test('collapsed single-step execute (no steps array)', () => {
   assert.equal(c.collapsed, true);
   assert.equal(c.summary.session_ready, true);
 });
+
+test('collapsed plan_patch is not mistaken for work_next', () => {
+  const raw = {
+    ok: true,
+    data: {
+      revision: 1677,
+      applied: true,
+      ops_applied: 5,
+      content_hash: 'abc',
+      changed: [{ id: 'rpt-x', status: 'completed' }],
+    },
+  };
+  const c = compactExecuteSummary(raw, { full: false });
+  assert.equal(c.collapsed, true);
+  assert.equal(c.summary.kind, 'agents.plan_patch');
+  assert.equal(c.summary.revision, 1677);
+  assert.equal(c.summary.applied, true);
+  assert.equal(c.summary.state, undefined);
+});
+
+test('collapsed mcp_error server_busy surfaces retry_hint', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: false,
+      error: { code: 'mcp_error', message: 'server_busy', retryable: false },
+      _operator_step_action: 'agents.plan_patch',
+    },
+    { full: false },
+  );
+  assert.equal(c.collapsed, true);
+  assert.match(c.retry_hint, /system\.ping/);
+});

@@ -4,8 +4,8 @@
  */
 
 import {
-  compactPlanGetParams,
   compactWorkNextParams,
+  revisionOnlyPlanGetParams,
 } from './mcpWgPresets.mjs';
 
 export const OPERATOR_HANDLES = ['cursor-ops', 'cursor-deploy'];
@@ -54,7 +54,7 @@ export function platformIntakeTailBatch(pid = 1) {
       {
         id: 'plan',
         action: 'agents.plan_get',
-        params: compactPlanGetParams(pid),
+        params: revisionOnlyPlanGetParams(pid),
       },
       {
         id: 'reports',

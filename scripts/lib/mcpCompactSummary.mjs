@@ -71,6 +71,17 @@ function workNextSummary(data) {
     work_candidates_top: candidateIds,
     work_graph_policy: packet.work_graph_policy ?? data.work_graph_policy,
     fleet_skipped: data.fleet_skipped ?? packet.fleet_skipped,
+    hydrate_contract: data.hydrate_contract ?? packet.hydrate_contract,
+    claim_allowed:
+      (data.hydrate_contract ?? packet.hydrate_contract)?.claim_allowed ??
+      (data.operator_claim_requires_full_hydrate === true ||
+      packet.operator_claim_requires_full_hydrate === true
+        ? false
+        : undefined),
+    fleet_loaded: (data.hydrate_contract ?? packet.hydrate_contract)?.fleet_loaded,
+    eligibility_hint:
+      data.diagnostics?.eligibility_honesty?.hint ??
+      packet.diagnostics?.eligibility_honesty?.hint,
     orphan_backlog_top3: data.expand?.orphan_backlog_top3 ?? data.orphan_backlog_top3,
   };
 }
@@ -133,6 +144,37 @@ const BY_ACTION = {
     pick(data, ['job_id', 'status', 'target', 'built_from_sha', 'error']),
 };
 
+function planPatchSummary(data) {
+  return BY_ACTION['agents.plan_patch'](data);
+}
+
+function planGetCollapsedSummary(data) {
+  return BY_ACTION['agents.plan_get'](data);
+}
+
+function isPlanPatchCollapsed(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.packet || data.state !== undefined) return false;
+  if (data.revision === undefined) return false;
+  return (
+    data.applied !== undefined ||
+    data.ops_applied !== undefined ||
+    Array.isArray(data.changed)
+  );
+}
+
+function isPlanGetCollapsed(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.packet || data.state !== undefined) return false;
+  if (data.revision === undefined) return false;
+  return (
+    data.content_hash !== undefined ||
+    data.summary !== undefined ||
+    data.graph_empty_reason !== undefined ||
+    data.home !== undefined
+  );
+}
+
 function collapsedDataSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   if (data.profile && typeof data.profile === 'object') {
@@ -146,6 +188,12 @@ function collapsedDataSummary(data) {
       session_ready: surface.session_ready,
       can_execute_mutation: surface.can_execute_mutation,
     };
+  }
+  if (isPlanPatchCollapsed(data)) {
+    return { kind: 'agents.plan_patch', ...planPatchSummary(data) };
+  }
+  if (isPlanGetCollapsed(data)) {
+    return { kind: 'agents.plan_get', ...planGetCollapsedSummary(data) };
   }
   if (data.state !== undefined || data.packet) {
     return { kind: 'agents.work_next', ...workNextSummary(data) };
@@ -178,6 +226,22 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
           summary: collapsedDataSummary(data),
         };
       }
+    }
+    const rootErr = executeResponse?.error;
+    if (rootErr && typeof rootErr === 'object' && executeResponse?.ok === false) {
+      const code = rootErr.code ?? executeResponse?.error_code;
+      const row = {
+        ok: false,
+        collapsed: true,
+        error_code: code,
+        error: String(rootErr.message ?? rootErr).slice(0, 240),
+        retryable: rootErr.retryable,
+        _operator_step_action: executeResponse?._operator_step_action,
+      };
+      if (/server_busy|pool_saturated/i.test(String(row.error))) {
+        row.retry_hint = 'wait 60–120s; npm run mcp:exec -- --project-id 1 system.ping then retry';
+      }
+      return row;
     }
     const failedAction = executeResponse?.failed_step_action;
     const row = {

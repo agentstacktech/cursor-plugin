@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { wgLoopSteps } from './lib/mcpWgPresets.mjs';
-import { planRevisionFromData, planRevisionFromExecute } from './lib/mcpOpStepData.mjs';
+import {
+  nodeStatusFromPlanGetData,
+  planRevisionFromData,
+  planRevisionFromExecute,
+} from './lib/mcpOpStepData.mjs';
 import {
   compactPlanGetParams,
   compactWorkNextParams,
@@ -54,5 +58,25 @@ const gatesOnly = buildOperatorGatesOnlyOps('n1', 'evidence');
 assert.equal(gatesOnly.length, 2);
 assert.ok(gatesOnly.every((o) => o.op === 'set_meta'));
 assert.ok(!gatesOnly.some((o) => o.status));
+
+const verifyingOps = buildOperatorCompleteOps('n1', 'ev', { fromStatus: 'verifying' });
+assert.ok(!verifyingOps.some((o) => o.status === 'in_progress'));
+assert.equal(verifyingOps.at(-1).status, 'completed');
+
+assert.equal(
+  nodeStatusFromPlanGetData({ nodes: { n1: { status: 'in_progress' } } }, 'n1'),
+  'in_progress',
+);
+assert.equal(
+  nodeStatusFromPlanGetData({ cards: [{ id: 'rpt-x', status: 'verifying' }] }, 'rpt-x'),
+  'verifying',
+);
+assert.equal(
+  nodeStatusFromPlanGetData(
+    { task_list: { tasks: [{ id: 'rpt-rpt_abc', status: 'completed' }] } },
+    'rpt-rpt_abc',
+  ),
+  'completed',
+);
 
 console.log('✔ work graph CLI presets + revision parse');

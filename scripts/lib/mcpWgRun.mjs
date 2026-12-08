@@ -5,7 +5,11 @@
 import { phaseLog, responseSteps } from './mcpIntakePhased.mjs';
 import { executeBatch } from './mcpOperatorSession.mjs';
 import { stepResultData } from './mcpCompactSummary.mjs';
-import { planRevisionFromExecute } from './mcpOpStepData.mjs';
+import {
+  nodeStatusFromPlanGetData,
+  planRevisionFromData,
+  planRevisionFromExecute,
+} from './mcpOpStepData.mjs';
 import { timeoutMsForAction } from './mcpOpTimeout.mjs';
 import { wgPlanRevisionBatch } from './mcpWgPresets.mjs';
 
@@ -47,11 +51,33 @@ async function prefetchDefaultClaimAgentId(projectId) {
   return undefined;
 }
 
+function throwRevisionPrefetchError(revRaw) {
+  const probe = revRaw?.error ?? revRaw?.data?.error ?? revRaw;
+  const msg =
+    typeof probe === 'object'
+      ? JSON.stringify(probe.message ?? probe.code ?? probe).slice(0, 320)
+      : String(probe || 'plan_revision_unavailable');
+  const busy = /server_busy|pool_saturated|database_pool/i.test(msg);
+  const err = new Error(
+    busy
+      ? 'server_busy — retry wg-revision / wg-operator-close in 1–2 min'
+      : 'plan_revision_unavailable',
+  );
+  err.code = busy ? 'EBUSY' : 'EREVISION';
+  throw err;
+}
+
 export async function prefetchPlanRevision(projectId) {
+  const revTimeoutOverride = Number(process.env.AGENTSTACK_MCP_PLAN_REVISION_TIMEOUT_MS || 0);
   const revRaw = await executeBatch(wgPlanRevisionBatch(projectId), {
-    timeoutMs: timeoutMsForAction('agents.plan_get'),
+    timeoutMs:
+      revTimeoutOverride > 0 ? revTimeoutOverride : timeoutMsForAction('agents.plan_get'),
   });
-  return planRevisionFromExecute(revRaw);
+  const revision = planRevisionFromExecute(revRaw);
+  if (revision === undefined) {
+    throwRevisionPrefetchError(revRaw);
+  }
+  return revision;
 }
 
 /**
@@ -63,11 +89,6 @@ export async function ensureIfMatchRevision(projectId, params, label) {
   if (params.if_match_revision !== undefined) return params;
   phaseLog(`${label}: prefetch revision …`);
   const revision = await prefetchPlanRevision(projectId);
-  if (revision === undefined) {
-    const err = new Error('plan_revision_unavailable');
-    err.code = 'EREVISION';
-    throw err;
-  }
   params.if_match_revision = revision;
   phaseLog(`${label}: if_match_revision=${revision}`);
   return params;
@@ -93,4 +114,53 @@ export async function ensureClaimAgentId(projectId, params, label) {
   params.agent_id = agentId;
   phaseLog(`${label}: agent_id=${agentId}`);
   return params;
+}
+
+/**
+ * plan_get node slice → current status + revision (operator_closure CAS).
+ * @param {number} projectId
+ * @param {string} nodeId
+ */
+export async function prefetchOperatorCloseContext(projectId, nodeId) {
+  const nid = String(nodeId || '').trim();
+  if (!nid) {
+    const err = new Error('node_id required');
+    err.code = 'EARGS';
+    throw err;
+  }
+  const revTimeoutOverride = Number(process.env.AGENTSTACK_MCP_PLAN_REVISION_TIMEOUT_MS || 0);
+  const raw = await executeBatch(
+    {
+      context: { project_id: projectId },
+      options: { stopOnError: true, goal: 'prefetch operator close context' },
+      steps: [
+        {
+          id: 'slice',
+          action: 'agents.plan_get',
+          params: {
+            project_id: projectId,
+            node_id: nid,
+            max_depth: 0,
+            detail: 'compact',
+            limit: 1,
+          },
+        },
+      ],
+    },
+    {
+      timeoutMs:
+        revTimeoutOverride > 0 ? revTimeoutOverride : timeoutMsForAction('agents.plan_get'),
+    },
+  );
+  const steps = responseSteps(raw);
+  for (const step of steps) {
+    if (step?.action !== 'agents.plan_get' || step?.status !== 'success') continue;
+    const data = stepResultData(step);
+    const revision = planRevisionFromData(data);
+    const status = nodeStatusFromPlanGetData(data, nid);
+    if (revision !== undefined) {
+      return { revision, status: status ?? 'ready' };
+    }
+  }
+  throwRevisionPrefetchError(raw);
 }

@@ -5,6 +5,8 @@
 
 Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `https://agentstack.tech/mcp` using Bearer from `~/.cursor/mcp.json`. They are for **monorepo IDE agents and hooks**, not tenant app runtime.
 
+**Hub vs tenant batch probes (post–backend_162811):** run ecosystem steps under `context.project_id=1` (`bots.bus.*`, `diagnostics.*`). Run tenant probes (`rbac.check_permission`, `agents.plan_get`, `permissions.effective` with another `project_id`) in a **second** execute or align via `auth.switch_project` — do not mix until batch scope allows cross-project reads (`shared/mcp/batch_scope_policy.py`).
+
 ## Hot files
 
 | File | Use |
@@ -34,7 +36,8 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [mcpWgPresets.mjs](lib/mcpWgPresets.mjs) | compact plan_get / work_next SoT |
 | [mcpExecuteSequential.mjs](lib/mcpExecuteSequential.mjs) | One HTTP per step |
 | [mcpOpBatch.mjs](lib/mcpOpBatch.mjs) | runSingle / runSequential / runRead |
-| [mcpCompactSummary.mjs](lib/mcpCompactSummary.mjs) | compact + `retry_hint` |
+| [mcpCompactSummary.mjs](lib/mcpCompactSummary.mjs) | compact + `retry_hint`; collapsed `plan_patch` vs `work_next` |
+| [mcpWorkGraphCli.mjs](lib/mcpWorkGraphCli.mjs) | ops files; `buildOperatorCompleteOps` → `wg-operator-close` |
 | [mcpWgRun.mjs](lib/mcpWgRun.mjs) | CAS prefetch |
 | [mcpBusCli.mjs](lib/mcpBusCli.mjs) | reply/ask `--text-file` |
 | [mcpBusNotify.mjs](lib/mcpBusNotify.mjs) | `notify telegram|cursor-ops` → `bots.bus.send` / `bots.bus.reply` |
@@ -47,6 +50,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [test-mcp-batch-resume.mjs](test-mcp-batch-resume.mjs) | Resume slice |
 | [test-mcp-sdk-step-parity.mjs](test-mcp-sdk-step-parity.mjs) | Revision golden |
 | [test-mcp-intake-artifact-schema.mjs](test-mcp-intake-artifact-schema.mjs) | merged_actionable |
+| [test-mcp-compact-summary.mjs](test-mcp-compact-summary.mjs) | collapsed envelope kinds |
 | [audit-stale-actions-sync.mjs](audit-stale-actions-sync.mjs) | stale-actions SoT |
 
 ## Batch `options` (execute vs read)

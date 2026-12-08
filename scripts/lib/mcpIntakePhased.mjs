@@ -21,7 +21,7 @@ import {
   platformIntakeWhoamiBatch,
 } from './mcpOpPresets.mjs';
 import {
-  compactPlanGetParams,
+  revisionOnlyPlanGetParams,
   compactWorkNextParams,
 } from './mcpWgPresets.mjs';
 import {
@@ -32,6 +32,9 @@ import { buildIntakeArtifactFields } from './mcpIntakeArtifact.mjs';
 import { emitOpProgress } from './mcpOpProgress.mjs';
 
 const INTAKE_LOCK = join(tmpdir(), 'agentstack-mcp-intake.lock');
+
+/** R0-03: never run overlapping Phase 0 intakes (parallel intake effective = 1). */
+const INTAKE_MAX_PARALLEL_FLIGHTS = 1;
 
 let _mirrorPhaseToStdout = false;
 
@@ -519,7 +522,7 @@ async function runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts = {}) {
     {
       id: 'plan',
       action: 'agents.plan_get',
-      params: compactPlanGetParams(pid),
+      params: revisionOnlyPlanGetParams(pid),
     },
     httpOpts,
   );
@@ -624,7 +627,9 @@ export async function breakIntakeLockIfStale() {
 }
 
 async function acquireIntakeLock({ breakLock = false } = {}) {
-  phaseLog('intake: acquiring lock …');
+  phaseLog(
+    `intake: acquiring lock (max_parallel=${INTAKE_MAX_PARALLEL_FLIGHTS}) …`,
+  );
   if (breakLock) {
     await unlink(INTAKE_LOCK).catch(() => {});
     phaseLog('intake: break-lock cleared lock file');

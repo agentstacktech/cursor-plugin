@@ -111,16 +111,29 @@ export function buildOperatorCompleteOps(nodeId, evidence, { fromStatus = 'ready
   return ops;
 }
 
-export async function planOperatorCloseParamsFromTail(projectId, tail) {
+export async function planOperatorCloseParamsFromTail(projectId, tail, { prefetchStatus = false } = {}) {
   const params = paramsFromTail(projectId, tail);
   const nodeId = params.node_id;
   const evidence = params.evidence ?? params.completion_note ?? params.gate_evidence;
   if (!nodeId || !evidence) {
     throw Object.assign(new Error('node_id= and evidence= required'), { code: 'EARGS' });
   }
-  const fromStatus = params.from_status ?? params.status ?? 'ready';
+  let fromStatus = params.from_status ?? params.status;
+  if (!fromStatus && prefetchStatus) {
+    const { prefetchOperatorCloseContext } = await import('./mcpWgRun.mjs');
+    const ctx = await prefetchOperatorCloseContext(projectId, String(nodeId));
+    fromStatus = ctx.status;
+    if (params.if_match_revision === undefined && ctx.revision !== undefined) {
+      params.if_match_revision = ctx.revision;
+    }
+  }
+  fromStatus = fromStatus ?? 'ready';
+  const terminal = ['completed', 'cancelled'].includes(String(fromStatus).toLowerCase());
+  const ops = terminal
+    ? buildOperatorGatesOnlyOps(nodeId, evidence)
+    : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
   return {
     ...params,
-    ops: buildOperatorCompleteOps(nodeId, evidence, { fromStatus }),
+    ops,
   };
 }

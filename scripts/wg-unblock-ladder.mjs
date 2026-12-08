@@ -12,6 +12,7 @@ import {
   buildOperatorGatesOnlyOps,
 } from './lib/mcpWorkGraphCli.mjs';
 import { executeBatch } from './lib/mcpOperatorSession.mjs';
+import { prefetchOperatorCloseContext } from './lib/mcpWgRun.mjs';
 import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
 import { timeoutMsForAction } from './lib/mcpOpTimeout.mjs';
 
@@ -54,10 +55,27 @@ async function main() {
     process.exit(2);
   }
   const pid = 1;
-  const fromStatus =
-    tail.find((a) => a.startsWith('from_status='))?.slice('from_status='.length) ||
-    'ready';
-  const gatesOnly = tail.includes('--gates-only');
+  const fromStatusArg = tail.find((a) => a.startsWith('from_status='));
+  let fromStatus = fromStatusArg?.slice('from_status='.length);
+  if (!fromStatusArg) {
+    try {
+      const ctx = await prefetchOperatorCloseContext(pid, nodeId);
+      fromStatus = ctx.status;
+      if (!revArg && ctx.revision !== undefined) revision = ctx.revision;
+      console.log(
+        `prefetch: node_id=${nodeId} status=${fromStatus} if_match_revision=${revision}`,
+      );
+    } catch (err) {
+      console.warn(
+        `prefetch skipped (${err.code || err.message}) — default from_status=ready revision=${revision}`,
+      );
+      fromStatus = 'ready';
+    }
+  }
+  fromStatus = fromStatus || 'ready';
+  const gatesOnly =
+    tail.includes('--gates-only') ||
+    ['completed', 'cancelled'].includes(String(fromStatus).toLowerCase());
   const ops = gatesOnly
     ? buildOperatorGatesOnlyOps(nodeId, evidence)
     : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });

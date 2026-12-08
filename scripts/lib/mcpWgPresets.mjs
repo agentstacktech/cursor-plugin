@@ -4,9 +4,14 @@
  * Gene: repo.plugins.operator_mcp_cli.gen1
  */
 
-/** Shared compact poll params (intake tail + wg-loop + work-next). */
+/** Shared compact poll params (wg-loop prefetch graph + work-next handoff). */
 export function compactPlanGetParams(pid, overrides = {}) {
   return { project_id: pid, detail: 'compact', limit: 1, ...overrides };
+}
+
+/** Revision CAS only — intake tail / wg-revision (contour summary strip, no graph hydrate). */
+export function revisionOnlyPlanGetParams(pid = 1, overrides = {}) {
+  return { project_id: pid, detail: 'summary', limit: 0, ...overrides };
 }
 
 /** Rank-only compact poll — skips fleet, eligibility index, and pid=1 orphan audit. */
@@ -30,7 +35,6 @@ export function workNextFullHydrateParams(pid, overrides = {}) {
 export function workNextWithEligibilityParams(pid, overrides = {}) {
   return {
     ...compactWorkNextParams(pid),
-    detail: 'full',
     include_execution_eligibility: true,
     ...overrides,
   };
@@ -62,7 +66,7 @@ export function wgPlanRevisionBatch(pid = 1) {
       {
         id: 'revision',
         action: 'agents.plan_get',
-        params: { project_id: pid, detail: 'summary', limit: 0 },
+        params: revisionOnlyPlanGetParams(pid),
       },
     ],
   };
@@ -78,7 +82,7 @@ export function wgLoopSteps(pid = 1, overrides = {}) {
     {
       id: 'plan',
       action: 'agents.plan_get',
-      params: compactPlanGetParams(pid, overrides.plan || {}),
+      params: revisionOnlyPlanGetParams(pid, overrides.plan || {}),
     },
     {
       id: 'wg',

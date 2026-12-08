@@ -61,6 +61,8 @@ function usage() {
   cat batch.json | node scripts/mcp-execute.mjs
 
   --compact   Token-saving step summaries (single-action or batch)
+  --split-hosting-puts  Split sync batches with >4 hosting.workspace.file.put into sequential executes
+  --no-auto-split       Disable hub+tenant scope auto-split
   --help      Auth gate summary from ~/.cursor/mcp.json (exit 0).`);
 }
 
@@ -424,6 +426,32 @@ async function main() {
   const HUB_ACTIONS = loadEcosystemHubActions();
   const ECOSYSTEM_PID = 1;
 
+  const HOSTING_PUT_CAP = 4;
+  const splitHostingPuts = process.argv.includes('--split-hosting-puts');
+
+  function splitHostingPutSteps(batch) {
+    const steps = Array.isArray(batch?.steps) ? batch.steps : [];
+    const puts = [];
+    const rest = [];
+    for (const step of steps) {
+      if (!step || typeof step !== 'object') continue;
+      if (String(step.action || '') === 'hosting.workspace.file.put') puts.push(step);
+      else rest.push(step);
+    }
+    if (puts.length <= HOSTING_PUT_CAP && !splitHostingPuts) return null;
+    if (puts.length <= 1) return null;
+    const chunks = [];
+    const size = splitHostingPuts ? 1 : HOSTING_PUT_CAP;
+    for (let i = 0; i < puts.length; i += size) {
+      chunks.push(puts.slice(i, i + size));
+    }
+    const executes = chunks.map((chunk, idx) => ({
+      ...batch,
+      steps: idx === chunks.length - 1 ? [...chunk, ...rest] : [...chunk],
+    }));
+    return executes.length > 1 ? executes : null;
+  }
+
   function splitHubTenantBatch(batch, tenantPid) {
     const hub = [];
     const tenant = [];
@@ -493,6 +521,27 @@ async function main() {
       // hub+tenant tolerated with --force-scope
     }
   }
+  const hostingParts = splitHostingPutSteps(anchored);
+  if (hostingParts) {
+    console.error(
+      `[mcp-execute] split-hosting-puts: ${hostingParts.length} sequential executes (${anchored.steps?.length || 0} steps)`,
+    );
+    const baseUrl = resolveMcpBaseUrl(cfg);
+    const merged = { data: { steps: [] } };
+    for (const part of hostingParts) {
+      const partOut = await postAgentstackExecute(baseUrl, authHeaders, part, {
+        timeoutMs: batchTimeoutMs(part),
+      });
+      const steps = partOut?.data?.steps ?? partOut?.steps ?? [];
+      if (Array.isArray(steps)) merged.data.steps.push(...steps);
+      const failed = steps?.some((s) => s && s.ok === false);
+      if (failed && part.options?.stopOnError !== false) break;
+    }
+    const mergedView = compact ? compactExecuteSummary(merged, { full: false }) : merged;
+    console.log(JSON.stringify(mergedView, null, 2));
+    return;
+  }
+
   const baseUrl = resolveMcpBaseUrl(cfg);
   const httpTimeoutMs = batchTimeoutMs(anchored);
   const probeAction = String(anchored?.steps?.[0]?.action || '').trim();
