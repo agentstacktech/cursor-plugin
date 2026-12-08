@@ -20,6 +20,7 @@ import {
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
 } from './mcpOpPresets.mjs';
+import { heavyOperatorTimeoutMs } from './mcpOpTimeout.mjs';
 import {
   revisionOnlyPlanGetParams,
   compactWorkNextParams,
@@ -229,7 +230,11 @@ export function intakeStepTimeoutMs(stepId) {
   if (Number.isFinite(fallback) && fallback > 0) {
     return Math.max(10_000, fallback);
   }
-  return base;
+  let ms = base;
+  if (String(stepId) === 'wg') {
+    ms = Math.max(ms, heavyOperatorTimeoutMs());
+  }
+  return ms;
 }
 
 /** @deprecated use intakeStepTimeoutMs */
@@ -476,16 +481,30 @@ export function intakeTailReportsOnly() {
  */
 export async function runTailPhase(pid, httpOpts = {}) {
   if (intakeTailReportsOnlyEnabled()) {
-    phaseLog('intake: tail reports-only (skip plan/work_next under pool shed) …');
-    return executeIntakeTailStep(
+    phaseLog('intake: tail reports-only (+ revision poll, skip work_next) …');
+    const planRes = await executeIntakeTailStep(
+      pid,
+      {
+        id: 'plan',
+        action: 'agents.plan_get',
+        params: revisionOnlyPlanGetParams(pid),
+      },
+      httpOpts,
+    );
+    const planRev = planRevisionFromIntakeResponse(planRes);
+    const reportsRes = await executeIntakeTailStep(
       pid,
       {
         id: 'reports',
         action: 'diagnostics.reports.backlog_summary',
-        params: { project_id: pid },
+        params: {
+          project_id: pid,
+          ...(planRev > 0 ? { plan_revision: planRev } : {}),
+        },
       },
       httpOpts,
     );
+    return mergeExecuteViews([planRes, reportsRes]);
   }
   const tailBatch = platformIntakeTailBatch(pid);
   const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };

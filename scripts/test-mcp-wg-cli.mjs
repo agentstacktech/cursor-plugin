@@ -21,6 +21,8 @@ import {
 assert.equal(wgLoopSteps(1).length, 2);
 assert.equal(wgLoopSteps(1)[0].action, 'agents.plan_get');
 assert.equal(wgLoopSteps(1)[1].action, 'agents.work_next');
+assert.deepEqual(wgLoopSteps(1)[1].dependsOn, ['plan']);
+assert.equal(compactWorkNextParams(1).rank_only, true);
 
 assert.deepEqual(parseNodeIdsParam({ node_ids: 'a,b' }), ['a', 'b']);
 assert.deepEqual(parseNodeIdsParam({ node_ids: 'solo' }), ['solo']);

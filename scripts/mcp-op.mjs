@@ -235,13 +235,10 @@ async function main() {
     case 'work-loop': {
       const loopExtra = paramsFromTail(projectId, tail);
       const loopBatch = wgLoopBatch(projectId, { work_next: loopExtra });
-      const { raw: loopRaw, compact: loopCompact } = await runSequentialBatch(
-        loopBatch,
-        {
-          full,
-          onStep: (step) => phaseLog(`wg-loop: ${step.id || step.action} …`),
-        },
-      );
+      phaseLog('wg-loop: coalesced plan_get → work_next (one MCP batch, shared prefetch)');
+      const { raw: loopRaw, compact: loopCompact } = await runSingleBatch(loopBatch, {
+        full,
+      });
       emitOpResult(loopCompact, {
         prefetch_revision: planRevisionFromExecute(loopRaw),
       });

@@ -6,6 +6,7 @@ import { executeBatch } from './mcpOperatorSession.mjs';
 import { mergeExecuteViews, clientTimeoutEnvelope } from './mcpIntakePhased.mjs';
 import { maybeRetryRegistryWarmingStep } from './mcpExecuteStepRetry.mjs';
 import { timeoutMsForAction } from './mcpOpTimeout.mjs';
+import { planRevisionFromExecute } from './mcpOpStepData.mjs';
 
 /**
  * @param {object} batch — full multi-step batch
@@ -14,7 +15,27 @@ import { timeoutMsForAction } from './mcpOpTimeout.mjs';
 export async function executeStepsSequential(batch, opts = {}) {
   const steps = Array.isArray(batch?.steps) ? batch.steps : [];
   const parts = [];
-  for (const step of steps) {
+  for (let i = 0; i < steps.length; i++) {
+    let step = steps[i];
+    if (
+      opts.revisionHandoff !== false &&
+      i > 0 &&
+      step?.action === 'agents.work_next' &&
+      steps[i - 1]?.action === 'agents.plan_get' &&
+      parts.length
+    ) {
+      const rev = planRevisionFromExecute(parts[parts.length - 1]);
+      if (rev !== undefined) {
+        step = {
+          ...step,
+          params: {
+            ...(step.params || {}),
+            graph_revision: rev,
+            plan_revision: rev,
+          },
+        };
+      }
+    }
     opts.onStep?.(step);
     const mini = {
       context: batch.context,

@@ -19,6 +19,7 @@ export function compactWorkNextParams(pid, overrides = {}) {
   return {
     project_id: pid,
     detail: 'compact',
+    rank_only: true,
     ...overrides,
   };
 }
@@ -78,16 +79,22 @@ export function wgPlanRevisionBatch(pid = 1) {
  * @param {{ plan?: object, work_next?: object }} [overrides]
  */
 export function wgLoopSteps(pid = 1, overrides = {}) {
+  const planParams = compactPlanGetParams(pid, {
+    limit: 8,
+    include_execution_eligibility: false,
+    ...(overrides.plan || {}),
+  });
   return [
     {
       id: 'plan',
       action: 'agents.plan_get',
-      params: revisionOnlyPlanGetParams(pid, overrides.plan || {}),
+      params: planParams,
     },
     {
       id: 'wg',
       action: 'agents.work_next',
       params: compactWorkNextParams(pid, overrides.work_next || {}),
+      dependsOn: ['plan'],
     },
   ];
 }

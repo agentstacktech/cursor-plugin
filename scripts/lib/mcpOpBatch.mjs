@@ -5,7 +5,7 @@
 import { compactExecuteSummary } from './mcpCompactSummary.mjs';
 import { executeBatch, executeReadBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
-import { timeoutMsForAction } from './mcpOpTimeout.mjs';
+import { batchTimeoutMs, timeoutMsForAction } from './mcpOpTimeout.mjs';
 
 export function singleActionBatch(action, params, projectId, goal) {
   const pid = Number(projectId);
@@ -23,9 +23,8 @@ export function singleActionBatch(action, params, projectId, goal) {
 }
 
 export async function runSingleBatch(batch, { full = false } = {}) {
-  const action = batch?.steps?.[0]?.action;
-  const timeoutMs = action ? timeoutMsForAction(action) : undefined;
-  const raw = await executeBatch(batch, timeoutMs ? { timeoutMs } : {});
+  const timeoutMs = batchTimeoutMs(batch);
+  const raw = await executeBatch(batch, { timeoutMs });
   const compact = compactExecuteSummary(raw, { full });
   return { raw, compact };
 }

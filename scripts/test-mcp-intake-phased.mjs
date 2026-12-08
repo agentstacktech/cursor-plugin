@@ -14,7 +14,7 @@ import {
   responseSteps,
   synthesizeStepsFromWireEnvelope,
 } from './lib/mcpIntakePhased.mjs';
-import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
+import { batchTimeoutMs, heavyOperatorTimeoutMs } from './lib/mcpOpTimeout.mjs';
 
 test('intake total deadline covers sequential step budget', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
@@ -39,16 +39,20 @@ test('intake total deadline and HTTP attempts are bounded', () => {
 test('tail step timeouts are bounded per step', () => {
   const prevTail = process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
   const prevPlan = process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
+  const prevHeavy = process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS;
   delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
   delete process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
+  delete process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS;
   assert.equal(intakeTailStepTimeoutMs('whoami'), 30_000);
   assert.equal(intakeTailStepTimeoutMs('plan'), 120_000);
   assert.equal(intakeTailStepTimeoutMs('reports'), 90_000);
-  assert.equal(intakeTailStepTimeoutMs('wg'), 120_000);
+  assert.equal(intakeTailStepTimeoutMs('wg'), heavyOperatorTimeoutMs());
   if (prevTail !== undefined) process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS = prevTail;
   else delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
   if (prevPlan !== undefined) process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS = prevPlan;
   else delete process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
+  if (prevHeavy !== undefined) process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS = prevHeavy;
+  else delete process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS;
 });
 
 test('batchTimeoutMs uses heaviest step in batch', () => {
