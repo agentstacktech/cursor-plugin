@@ -7,7 +7,12 @@ import {
   compactWorkNextParams,
   workNextWithOrphanExpandParams,
 } from './lib/mcpWgPresets.mjs';
-import { parseNodeIdsParam, peelPlanPatchFlags } from './lib/mcpWorkGraphCli.mjs';
+import {
+  buildOperatorCompleteOps,
+  buildOperatorGatesOnlyOps,
+  parseNodeIdsParam,
+  peelPlanPatchFlags,
+} from './lib/mcpWorkGraphCli.mjs';
 
 assert.equal(wgLoopSteps(1).length, 2);
 assert.equal(wgLoopSteps(1)[0].action, 'agents.plan_get');
@@ -38,5 +43,16 @@ assert.deepEqual(compactPlanGetParams(1).detail, 'compact');
 assert.equal(compactWorkNextParams(1).include_execution_eligibility, undefined);
 assert.equal(compactWorkNextParams(1).expand, undefined);
 assert.ok(workNextWithOrphanExpandParams(1).expand?.includes('orphan_backlog_top3'));
+
+const closureOps = buildOperatorCompleteOps('n1', 'evidence');
+assert.equal(closureOps[0].op, 'set');
+assert.equal(closureOps[0].status, 'in_progress');
+assert.equal(closureOps.at(-1).status, 'completed');
+assert.ok(closureOps.some((o) => o.op === 'set_meta' && o.key === 'gates_passed'));
+
+const gatesOnly = buildOperatorGatesOnlyOps('n1', 'evidence');
+assert.equal(gatesOnly.length, 2);
+assert.ok(gatesOnly.every((o) => o.op === 'set_meta'));
+assert.ok(!gatesOnly.some((o) => o.status));
 
 console.log('✔ work graph CLI presets + revision parse');

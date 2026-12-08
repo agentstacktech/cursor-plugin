@@ -60,3 +60,67 @@ export function planClaimParamsFromTail(projectId, tail) {
   if (ids) params.node_ids = ids;
   return params;
 }
+
+/**
+ * Mirror shared/work_graph/plan_ops_closure.build_operator_complete_ops (SoT — keep in sync).
+ */
+/** Meta-only closure when report node is already terminal (no status transitions). */
+export function buildOperatorGatesOnlyOps(nodeId, evidence) {
+  const nid = String(nodeId || '').trim();
+  if (!nid) throw new Error('node_id required');
+  const note = String(evidence || '').trim();
+  return [
+    { op: 'set_meta', id: nid, key: 'gates_passed', value: true },
+    { op: 'set_meta', id: nid, key: 'gate_evidence', value: note },
+  ];
+}
+
+export function buildOperatorCompleteOps(nodeId, evidence, { fromStatus = 'ready' } = {}) {
+  const nid = String(nodeId || '').trim();
+  if (!nid) throw new Error('node_id required');
+  const note = String(evidence || '').trim();
+  const ops = [];
+  const cur = String(fromStatus || 'ready').trim().toLowerCase();
+  if (cur === 'completed' || cur === 'cancelled') {
+    if (note) {
+      ops.push({ op: 'set_meta', id: nid, key: 'gate_evidence', value: note });
+    }
+    return ops;
+  }
+  if (cur === 'ready' || cur === 'pending' || cur === 'blocked') {
+    ops.push({ op: 'set', id: nid, status: 'in_progress' });
+  }
+  if (cur !== 'verifying' && cur !== 'completed') {
+    ops.push(
+      { op: 'set_meta', id: nid, key: 'gates_passed', value: true },
+      { op: 'set_meta', id: nid, key: 'gate_evidence', value: note },
+      { op: 'set', id: nid, status: 'verifying' },
+    );
+  } else if (cur === 'verifying') {
+    ops.push(
+      { op: 'set_meta', id: nid, key: 'gates_passed', value: true },
+      { op: 'set_meta', id: nid, key: 'gate_evidence', value: note },
+    );
+  }
+  ops.push({
+    op: 'set',
+    id: nid,
+    status: 'completed',
+    completion_note: note,
+  });
+  return ops;
+}
+
+export async function planOperatorCloseParamsFromTail(projectId, tail) {
+  const params = paramsFromTail(projectId, tail);
+  const nodeId = params.node_id;
+  const evidence = params.evidence ?? params.completion_note ?? params.gate_evidence;
+  if (!nodeId || !evidence) {
+    throw Object.assign(new Error('node_id= and evidence= required'), { code: 'EARGS' });
+  }
+  const fromStatus = params.from_status ?? params.status ?? 'ready';
+  return {
+    ...params,
+    ops: buildOperatorCompleteOps(nodeId, evidence, { fromStatus }),
+  };
+}
