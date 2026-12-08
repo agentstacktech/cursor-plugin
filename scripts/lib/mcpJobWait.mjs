@@ -1,5 +1,5 @@
 /**
- * Poll discovery.job_status — mirror SDK pollMcpAsyncJob.ts (strangler).
+ * Poll async jobs — hosting UUID → hosting.site.build_status first (pool-safe).
  * @see agentstack-unified-sdk/packages/core/src/mcp/pollMcpAsyncJob.ts
  */
 import { executeBatch } from './mcpOperatorSession.mjs';
@@ -24,6 +24,60 @@ function jobStatusFromEnvelope(envelope) {
   return asRecord(data) || asRecord(envelope) || {};
 }
 
+function pollTimeoutMs() {
+  return Math.min(
+    25_000,
+    Math.max(8_000, Number(process.env.AGENTSTACK_MCP_JOB_POLL_TIMEOUT_MS || 12_000)),
+  );
+}
+
+function isHostingSiteBuildJobId(jobId) {
+  const jid = String(jobId || '').trim();
+  if (!jid || /^mcp-/i.test(jid)) return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(jid);
+}
+
+async function pollHostingBuildStatus(jobId, pid) {
+  const hostRaw = await executeBatch(
+    {
+      context: { project_id: pid },
+      options: { goal: 'mcp-op job-wait hosting', stopOnError: true },
+      steps: [
+        {
+          id: 'host',
+          action: 'hosting.site.build_status',
+          params: { job_id: jobId, project_id: pid },
+        },
+      ],
+    },
+    { timeoutMs: pollTimeoutMs() },
+  );
+  const hostData = jobStatusFromEnvelope(hostRaw);
+  const job = asRecord(hostData.job) || asRecord(hostData.data?.job);
+  if (job) {
+    return { ...hostData, ...job, job_id: jobId, poll_plane: 'hosting.site.build_status' };
+  }
+  return hostData;
+}
+
+async function pollMcpJobStatus(jobId, pid) {
+  const raw = await executeBatch(
+    {
+      context: { project_id: pid },
+      options: { goal: 'mcp-op job-wait', stopOnError: true },
+      steps: [
+        {
+          id: 'job',
+          action: 'discovery.job_status',
+          params: { job_id: jobId, project_id: pid },
+        },
+      ],
+    },
+    { timeoutMs: pollTimeoutMs() },
+  );
+  return jobStatusFromEnvelope(raw);
+}
+
 /**
  * @param {string} jobId
  * @param {{ projectId?: number, intervalMs?: number, maxAttempts?: number, onProgress?: (row: object) => void }} [opts]
@@ -35,57 +89,21 @@ export async function pollMcpJobUntilTerminal(jobId, opts = {}) {
   let delayMs = baseInterval;
   let last = { job_id: jobId, status: 'queued' };
 
-  const hostingJobPoll = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(jobId);
+  const hostingFirst = isHostingSiteBuildJobId(jobId);
 
   async function pollOnce() {
-    const raw = await executeBatch(
-      {
-        context: { project_id: pid },
-        options: { goal: 'mcp-op job-wait', stopOnError: true },
-        steps: [
-          {
-            id: 'job',
-            action: 'discovery.job_status',
-            params: { job_id: jobId, project_id: pid },
-          },
-        ],
-      },
-      {
-        timeoutMs: Math.max(
-          20_000,
-          Number(process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS || 90_000),
-        ),
-      },
-    );
-    let data = jobStatusFromEnvelope(raw);
+    if (hostingFirst) {
+      const hostRow = await pollHostingBuildStatus(jobId, pid);
+      if (hostRow && hostRow.status != null && String(hostRow.status).length > 0) {
+        return hostRow;
+      }
+    }
+    const data = await pollMcpJobStatus(jobId, pid);
     const errCode = String(data.error_code || data?.error?.code || '').toLowerCase();
     const missingJob =
       errCode === 'not_found' || String(data.message || '').toLowerCase().includes('not found');
-    if (missingJob && hostingJobPoll) {
-      const hostRaw = await executeBatch(
-        {
-          context: { project_id: pid },
-          options: { goal: 'mcp-op job-wait hosting', stopOnError: true },
-          steps: [
-            {
-              id: 'host',
-              action: 'hosting.site.build_status',
-              params: { job_id: jobId, project_id: pid },
-            },
-          ],
-        },
-        {
-          timeoutMs: Math.max(
-            20_000,
-            Number(process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS || 90_000),
-          ),
-        },
-      );
-      const hostData = jobStatusFromEnvelope(hostRaw);
-      const job = asRecord(hostData.job) || asRecord(hostData.data?.job);
-      if (job) {
-        data = { ...hostData, ...job, job_id: jobId, poll_plane: 'hosting.site.build_status' };
-      }
+    if (missingJob && isHostingSiteBuildJobId(jobId)) {
+      return pollHostingBuildStatus(jobId, pid);
     }
     return data;
   }
