@@ -10,7 +10,10 @@ import { batchCompleted } from './mcpIntakeContract.mjs';
 import { compactExecuteSummary } from './mcpCompactSummary.mjs';
 import { executeBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
-import { maybeRetryRegistryWarmingStep } from './mcpExecuteStepRetry.mjs';
+import {
+  maybeRetryRegistryWarmingStep,
+  isRegistryWarmingStep,
+} from './mcpExecuteStepRetry.mjs';
 import {
   platformInboxFallbackBatch,
   platformIntakeInboxBatch,
@@ -110,6 +113,34 @@ export function intakeInboxTimeoutMs() {
 }
 
 /** Sequential step budget (single attempt per phase, default caps). */
+/** Block tail plan/reports/wg while MCP tool registry is still loading. */
+export function intakeBlockedOnRegistry(view) {
+  const steps = responseSteps(view);
+  const step = steps[0];
+  if (!step) return false;
+  if (isRegistryWarmingStep(step, view)) return true;
+  const msg = String(step.error_message || view?.error_message || '').toLowerCase();
+  return msg.includes('registry is still loading');
+}
+
+/** @param {() => Promise<object>} runBatch */
+export async function executeIntakeWhoamiWithRegistryRetry(runBatch, httpOpts = {}) {
+  const batchOpts = {
+    timeoutMs: intakeStepTimeoutMs('whoami'),
+    maxAttempts: intakeMaxHttpAttempts(),
+    ...httpOpts,
+  };
+  let part = await executeBatch(runBatch(), batchOpts);
+  const maxWarm = Math.max(
+    1,
+    Math.min(5, Number(process.env.AGENTSTACK_MCP_INTAKE_REGISTRY_WARM_RETRIES || 3)),
+  );
+  for (let i = 0; i < maxWarm && intakeBlockedOnRegistry(part); i += 1) {
+    part = await maybeRetryRegistryWarmingStep(part, () => executeBatch(runBatch(), batchOpts));
+  }
+  return part;
+}
+
 export function intakeSequentialBudgetMs() {
   const inbox = skipInbox() ? 0 : intakeInboxTimeoutMs();
   const tail =
@@ -652,11 +683,10 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     let whoami;
     const t0 = Date.now();
     try {
-      whoami = await executeBatch(platformIntakeWhoamiBatch(pid), {
-        timeoutMs: intakeStepTimeoutMs('whoami'),
-        maxAttempts: intakeMaxHttpAttempts(),
-        ...httpOpts,
-      });
+      whoami = await executeIntakeWhoamiWithRegistryRetry(
+        () => platformIntakeWhoamiBatch(pid),
+        httpOpts,
+      );
     } catch (err) {
       whoami = intakeStepErrorEnvelope(
         'mcp-op intake whoami',
@@ -670,7 +700,19 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     const { inbox, fallback, skipInbox: inboxSkipped } = await runInboxPhase(pid, httpOpts);
     timings.inbox_ms = Date.now() - tInbox;
     const tTail = Date.now();
-    let tail = await runTailPhase(pid, httpOpts);
+    let tail;
+    if (intakeBlockedOnRegistry(whoami)) {
+      phaseLog('intake: skip tail — registry warming');
+      tail = {
+        ok: false,
+        success: false,
+        partial_success: true,
+        intake_tail_skipped: 'registry_warming',
+        steps: [],
+      };
+    } else {
+      tail = await runTailPhase(pid, httpOpts);
+    }
     if (tailNeedsResume(tail)) {
       tail = await resumeIntakeTailFromPartial(tail, pid, httpOpts);
     }

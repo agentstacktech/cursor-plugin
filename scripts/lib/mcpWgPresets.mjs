@@ -36,6 +36,14 @@ export function workNextWithEligibilityParams(pid, overrides = {}) {
   };
 }
 
+/**
+ * HTTP budget: compact work_next uses defaultOperatorTimeoutMs (~130s).
+ * detail=full + eligibility may need AGENTSTACK_MCP_HEAVY_TIMEOUT_MS (up to 420s on prod).
+ */
+export function workNextTimeoutHint(detail = 'compact') {
+  return String(detail || 'compact').toLowerCase() === 'full' ? 'heavy' : 'default';
+}
+
 /** Orphan panel on demand — not on every intake/wg-loop (backlog_summary covers counts). */
 export function workNextWithOrphanExpandParams(pid, overrides = {}) {
   return {
