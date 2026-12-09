@@ -55,6 +55,14 @@ import {
   planPatchParamsFromTail,
   planOperatorCloseParamsFromTail,
 } from './lib/mcpWorkGraphCli.mjs';
+import {
+  wgSetStatusParamsFromTail,
+  wgUnblockParamsFromTail,
+} from './lib/mcpWgBulkCli.mjs';
+import {
+  reportResolveManyStepsFromTail,
+  reportResolveParamsFromTail,
+} from './lib/mcpDiagnosticsCli.mjs';
 import { ensureClaimAgentId, ensureIfMatchRevision } from './lib/mcpWgRun.mjs';
 import {
   compactWorkNextParams,
@@ -82,7 +90,11 @@ Commands:
   wg-cleanup-apply    agents.plan_cleanup_apply (dry_run=true default; dry_run=false + revision for apply)
   wg-claim|claim      plan_claim (+ auto if_match_revision prefetch)
   wg-patch|patch      plan_patch (--ops-file | --ops JSON + if_match_revision)
+  wg-set-status       bulk status (status=pending node_ids=a,b or --ids-file)
+  wg-unblock          all status=blocked → pending (+ gate_evidence=)
   wg-operator-close   operator_complete ops (node_id= evidence= [from_status=])
+  report-resolve      diagnostics.report_update (report_id= summary=)
+  report-resolve-many report_ids= or --report-ids-file + summary= (sequential HTTP)
   wg-body             plan_get detail=body node_id=… max_depth=0
   plan-execute        agents.plan_execute (plan_execute_mode)
   repair-plan         propose+apply repair_plan node_id=…
@@ -341,6 +353,111 @@ async function main() {
         'mcp-op wg-operator-close',
       );
       break;
+    }
+    case 'wg-set-status': {
+      let patchParams;
+      try {
+        patchParams = await wgSetStatusParamsFromTail(projectId, tail);
+      } catch (err) {
+        if (err?.code === 'EARGS') {
+          console.error(err.message);
+          process.exit(2);
+        }
+        throw err;
+      }
+      try {
+        await ensureIfMatchRevision(projectId, patchParams, 'wg-set-status');
+      } catch (err) {
+        if (err?.code === 'EREVISION') {
+          console.error('Could not read plan revision — pass if_match_revision=');
+          process.exit(2);
+        }
+        throw err;
+      }
+      batch = singleActionBatch(
+        'agents.plan_patch',
+        patchParams,
+        projectId,
+        'mcp-op wg-set-status',
+      );
+      break;
+    }
+    case 'wg-unblock': {
+      let patchParams;
+      try {
+        patchParams = await wgUnblockParamsFromTail(projectId, tail);
+      } catch (err) {
+        if (err?.code === 'EEMPTY') {
+          console.error(err.message);
+          emitOpResult({ ok: true, unblocked: 0, note: err.message });
+          return;
+        }
+        throw err;
+      }
+      try {
+        await ensureIfMatchRevision(projectId, patchParams, 'wg-unblock');
+      } catch (err) {
+        if (err?.code === 'EREVISION') {
+          console.error('Could not read plan revision — pass if_match_revision=');
+          process.exit(2);
+        }
+        throw err;
+      }
+      batch = singleActionBatch(
+        'agents.plan_patch',
+        patchParams,
+        projectId,
+        'mcp-op wg-unblock',
+      );
+      const { compact, raw } = await runSingleBatch(batch, { full });
+      emitOpResult(compact, {
+        unblocked_count: patchParams._unblocked_count,
+        unblocked_ids: patchParams._unblocked_ids,
+      });
+      if (raw?.steps?.[0]?.status === 'failed') process.exitCode = 1;
+      return;
+    }
+    case 'report-resolve': {
+      let params;
+      try {
+        params = reportResolveParamsFromTail(projectId, tail);
+      } catch (err) {
+        if (err?.code === 'EARGS') {
+          console.error(err.message);
+          process.exit(2);
+        }
+        throw err;
+      }
+      batch = singleActionBatch(
+        'diagnostics.report_update',
+        params,
+        projectId,
+        'mcp-op report-resolve',
+      );
+      break;
+    }
+    case 'report-resolve-many': {
+      let steps;
+      try {
+        steps = await reportResolveManyStepsFromTail(projectId, tail);
+      } catch (err) {
+        if (err?.code === 'EARGS') {
+          console.error(err.message);
+          process.exit(2);
+        }
+        throw err;
+      }
+      const multiBatch = {
+        context: { project_id: projectId },
+        options: { stopOnError: true, goal: 'mcp-op report-resolve-many' },
+        steps,
+      };
+      const { compact } = await runSequentialBatch(multiBatch, {
+        full,
+        onStep: (step) => phaseLog(`report: ${step.params?.report_id || step.id} …`),
+      });
+      emitOpResult(compact);
+      return;
     }
     case 'wg-patch':
     case 'patch': {
