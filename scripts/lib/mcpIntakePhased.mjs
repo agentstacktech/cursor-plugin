@@ -13,7 +13,9 @@ import { executeStepsSequential } from './mcpExecuteSequential.mjs';
 import {
   maybeRetryRegistryWarmingStep,
   isRegistryWarmingStep,
+  registryWarmingDelayMs,
 } from './mcpExecuteStepRetry.mjs';
+import { sleep } from '../../plugins/agentstack/lib/plugin-kernel/mcpTransportPolicy.mjs';
 import {
   platformInboxFallbackBatch,
   platformIntakeInboxBatch,
@@ -726,14 +728,20 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     const tTail = Date.now();
     let tail;
     if (intakeBlockedOnRegistry(whoami)) {
-      phaseLog('intake: skip tail — registry warming');
-      tail = {
-        ok: false,
-        success: false,
-        partial_success: true,
-        intake_tail_skipped: 'registry_warming',
-        steps: [],
-      };
+      const warmStep = responseSteps(whoami)[0];
+      const delayMs = registryWarmingDelayMs(warmStep, whoami);
+      phaseLog(`intake: tail delayed ${delayMs}ms — registry warming`);
+      await sleep(delayMs);
+      tail = await runTailPhase(pid, httpOpts);
+      if (intakeBlockedOnRegistry(tail)) {
+        tail = {
+          ok: false,
+          success: false,
+          partial_success: true,
+          intake_tail_skipped: 'registry_warming',
+          steps: responseSteps(tail),
+        };
+      }
     } else {
       tail = await runTailPhase(pid, httpOpts);
     }
