@@ -34,6 +34,7 @@ function pollTimeoutMs() {
 function isHostingSiteBuildJobId(jobId) {
   const jid = String(jobId || '').trim();
   if (!jid || /^mcp-/i.test(jid)) return false;
+  if (/^hsb_/i.test(jid)) return true;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(jid);
 }
 
@@ -117,7 +118,11 @@ export async function pollMcpJobUntilTerminal(jobId, opts = {}) {
       return { ...last, ok: status === 'completed', terminal: true };
     }
     await sleep(delayMs);
-    delayMs = Math.min(Math.round(delayMs * 1.25), 10_000);
+    const maxDelay = Math.max(
+      10_000,
+      Number(process.env.AGENTSTACK_MCP_JOB_POLL_MAX_DELAY_MS || 30_000),
+    );
+    delayMs = Math.min(Math.round(delayMs * 1.25), maxDelay);
   }
   const resumeAction = last.poll_plane || 'discovery.job_status';
   return {

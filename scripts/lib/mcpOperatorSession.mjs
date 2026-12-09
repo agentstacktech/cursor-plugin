@@ -9,6 +9,7 @@ import {
 } from '../../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs';
 import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
 import { batchTimeoutMs } from './mcpOpTimeout.mjs';
+import { guardDiscoveryDescribeSteps } from './mcpStepDescribeGuard.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 
@@ -47,6 +48,7 @@ export async function loadOperatorSession() {
 /** @param {{ timeoutMs?: number }} [opts] */
 export async function executeBatch(batch, opts = {}) {
   const { headers, baseUrl } = await loadOperatorSession();
+  guardDiscoveryDescribeSteps(batch);
   const anchored = ensureDirectExecutionIntent(batch);
   const timeoutMs = opts.timeoutMs ?? batchTimeoutMs(anchored);
   const result = await postAgentstackExecute(baseUrl, headers, anchored, {
