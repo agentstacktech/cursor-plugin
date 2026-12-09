@@ -45,7 +45,10 @@ export function platformIntakeInboxBatch(pid = 1) {
   };
 }
 
-/** Plan + backlog + work_next (after inbox or skip). */
+/**
+ * Plan + backlog + work_next (after inbox or skip).
+ * Default intake uses one HTTP execute so the server can apply mcp_graph_prefetch / WG batch stamp.
+ */
 export function platformIntakeTailBatch(pid = 1) {
   return {
     context: { project_id: pid },

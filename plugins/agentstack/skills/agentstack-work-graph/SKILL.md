@@ -57,6 +57,12 @@ When `blocked_reason_code` or `reason` is **`operator_closure`** (or compact inc
 
 Do **not** treat `partial_success` on `work_next` as a hard failure; do treat silent idle as wrong when `operator_gate.required` is true.
 
+## Archive cold-page honesty (LIR-1209)
+
+- `agents.plan_get` with **`include_archived=true`** must **hard-fail** when blob bytes are missing (`plan_archive_page_blob_missing`) — never treat an empty task list as success.
+- Repair ladder: `agents.graph_health` / `agents.plan_cleanup_preview` (`validate_archive_blobs=sample`) → `agents.plan_patch` `drop_cold_page_ids` @ `if_match_revision` from `plan_get`.
+- **`agents.plan_restore`** is deprecated — use `agents.plan_archive_branch` (`dry_run=true` first). Catalog may return `action_deprecated` on describe/execute.
+
 ## Rank-only discovery batch (REM-1118-C-02)
 
 When a sync batch ends with terminal `discovery.search` (rank_only / closed-loop spine) and **no** stamped `work_next_packet`, the next execute must **not** assume claim eligibility from search alone.
@@ -143,6 +149,20 @@ Step-level batch DAG: use `dependsOn` (or `depends_on`) on each step object — 
 | `continueOnError` | `false` | When `false`, a failed step skips downstream dependents; plain reads may still continue per mixed-batch policy |
 
 Hoist `workflow_run_id` and `observed` on the next `options` after every workflow-bound execute.
+
+## Archive + ingest headroom (pid=1 ops)
+
+| Step | Action |
+|------|--------|
+| Blob inventory | `agents.graph_health` (fast) or `diagnostics.consistency.scan scan_profile=graph_health` (matrix) |
+| Cold pages | `agents.plan_patch` `clear_cold_pages` / `drop_cold_page_ids` (same batch prefetch bust on mutate) |
+| Headroom | `agents.plan_compaction_preview` → `agents.plan_heal_leaf` dry_run then apply |
+| Terminal leaves | `agents.plan_cleanup_apply` — **tenant PID** needs sandbox `env_uuid`; prod pid=1 may need FAP widen |
+| Ingest | `diagnostics.reports.ingest_orphans` dry_run first; blocked when `ingest_soft_cap_bytes` exceeded (~90% leaf) |
+
+`plan_get include_archived=true` lists with `archive_page_errors[]` on missing blobs (after substrate deploy). Single-page `page_id` body reads stay fail-closed for `plan_archive_page_blob_missing`.
+
+Hosting sync batches: ≤5 `hosting.bucket.file.patch` per execute — `mcp-execute` auto-splits larger batches.
 
 ## Substrate gates (monorepo)
 

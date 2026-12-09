@@ -427,7 +427,31 @@ async function main() {
   const ECOSYSTEM_PID = 1;
 
   const HOSTING_PUT_CAP = 4;
+  const HOSTING_PATCH_CAP = 5;
   const splitHostingPuts = process.argv.includes('--split-hosting-puts');
+
+  function splitHostingPatchSteps(batch) {
+    const steps = Array.isArray(batch?.steps) ? batch.steps : [];
+    const patches = [];
+    const rest = [];
+    for (const step of steps) {
+      if (!step || typeof step !== 'object') continue;
+      const act = String(step.action || '');
+      if (act === 'hosting.bucket.file.patch' || act === 'hosting.workspace.file.patch') {
+        patches.push(step);
+      } else rest.push(step);
+    }
+    if (patches.length <= HOSTING_PATCH_CAP) return null;
+    const chunks = [];
+    for (let i = 0; i < patches.length; i += HOSTING_PATCH_CAP) {
+      chunks.push(patches.slice(i, i + HOSTING_PATCH_CAP));
+    }
+    const executes = chunks.map((chunk, idx) => ({
+      ...batch,
+      steps: idx === chunks.length - 1 ? [...chunk, ...rest] : [...chunk],
+    }));
+    return executes.length > 1 ? executes : null;
+  }
 
   function splitHostingPutSteps(batch) {
     const steps = Array.isArray(batch?.steps) ? batch.steps : [];
@@ -521,6 +545,27 @@ async function main() {
       // hub+tenant tolerated with --force-scope
     }
   }
+  const hostingPatchParts = splitHostingPatchSteps(anchored);
+  if (hostingPatchParts) {
+    console.error(
+      `[mcp-execute] split-hosting-patch: ${hostingPatchParts.length} sequential executes (${anchored.steps?.length || 0} steps, cap=${HOSTING_PATCH_CAP})`,
+    );
+    const baseUrl = resolveMcpBaseUrl(cfg);
+    const merged = { data: { steps: [] } };
+    for (const part of hostingPatchParts) {
+      const partOut = await postAgentstackExecute(baseUrl, authHeaders, part, {
+        timeoutMs: batchTimeoutMs(part),
+      });
+      const steps = partOut?.data?.steps ?? partOut?.steps ?? [];
+      if (Array.isArray(steps)) merged.data.steps.push(...steps);
+      const failed = steps?.some((s) => s && s.ok === false);
+      if (failed && part.options?.stopOnError !== false) break;
+    }
+    const mergedView = compact ? compactExecuteSummary(merged, { full: false }) : merged;
+    console.log(JSON.stringify(mergedView, null, 2));
+    return;
+  }
+
   const hostingParts = splitHostingPutSteps(anchored);
   if (hostingParts) {
     console.error(
@@ -574,11 +619,12 @@ export { STRING_CLI_PARAM_KEYS, coerceCliParamValue, parseKeyValueRestParams };
 const invokedDirectly =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
+function exitProcessError(code) {
+  setTimeout(() => process.exit(code), 50).unref?.();
+}
+
 if (invokedDirectly) {
   main()
-    .then(() => {
-      process.exit(0);
-    })
     .catch((e) => {
       const msg = String(e?.message || e);
       if (/not_authenticated|unauthorized/i.test(msg)) {
@@ -588,6 +634,6 @@ if (invokedDirectly) {
       } else {
         console.error(msg);
       }
-      process.exit(1);
+      exitProcessError(1);
     });
 }
