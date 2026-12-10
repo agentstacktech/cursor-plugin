@@ -7,6 +7,10 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 
 **Hub vs tenant batch probes (post–backend_162811):** run ecosystem steps under `context.project_id=1` (`bots.bus.*`, `diagnostics.*`). Run tenant probes (`rbac.check_permission`, `agents.plan_get`, `permissions.effective` with another `project_id`) in a **second** execute or align via `auth.switch_project` — do not mix until batch scope allows cross-project reads (`shared/mcp/batch_scope_policy.py`).
 
+**Batch ingress honesty (MCP-1210-22):** safe idempotent read coalesces (`ingress_coalesce:idempotent_read`, duplicate `projects.get_data` without an intervening mutate) surface `workflow_diagnostics.batch_ingress_steps_coalesced` with **`ok=true`** — do not treat `ingress_dropped_step_ids` as failed steps unless `code` is `discovery_search_collapsed`. Post-mutate verification reads need distinct params, `options.verification=true`, or a mutate step between duplicate fingerprints.
+
+**WG claim ladder:** `mcp:wg-loop` / compact `work_next` is **rank_only** — before `agents.plan_claim`, run one heavy `agents.work_next detail=full include_execution_eligibility=true` (or `mcp:exec` equivalent) with raised `AGENTSTACK_MCP_HEAVY_TIMEOUT_MS`.
+
 ## Hot files
 
 | File | Use |

@@ -116,6 +116,13 @@ When `graph_limits.spill_incomplete`, advisories `plan_graph_bytes_high`, or err
 
 Copilot UI exposes the same ladder; do not raw `projects.patch_data` on full `task_list` blobs.
 
+## MCP batch ingress (MCP-1210-22)
+
+- Post-mutation verification reads must survive ingress coalesce: set `options.verification: true` on the step, or use distinct params after `projects.patch_data` / `script.*` / `logic.*`.
+- `ingress_dropped_step_ids` / `workflow_diagnostics.batch_ingress_steps_coalesced` are **optimizations**, not handler failures — root `ok: true` unless `code` is `discovery_search_collapsed` (unsafe duplicate search).
+- Scheduler stored ids are **`task_YYYYMMDD_HHMMSS_ffffff`** (`opaque_id`) — not UUIDs. Dispatch command registry: `scheduler.list_commands` (not `system.ping` in `scheduler.create_task.command`).
+- Archive branch API: **`agents.plan_archive_branch`** — catalog alias `agents.plan_archive` only.
+
 ## Execute envelope (workflow spine)
 
 After `agentstack.execute`, echo hoisted fields on the next batch via `options.observed`:
