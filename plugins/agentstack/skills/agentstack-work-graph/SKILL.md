@@ -176,6 +176,12 @@ Hosting sync batches: ≤5 `hosting.bucket.file.patch` per execute — `mcp-exec
 
 When changing Core/shared/frontend MCP spine: `npm run audit:closed-loop-harness:fast`, `audit:deploy-tenant-boundary`, `audit:mcp-module-line-budget`, `audit:neurocache-adoption`. Platform playbook gene: `repo.ops.closed_loop.harness.gen1` (monorepo Compass — not in tenant bundle).
 
+## MCP ecosystem cert + startup (Backend 1210)
+
+- **Cert batches:** lifecycle + batch probes set `mcp_cert_run` so plain reads journal as `workflow_observation` (no false receipt warnings). Optional batch `instruction_packet.observation_policy.allowed_plain_reads=true` when a playbook supplies an instruction packet.
+- **Post-restart ladder:** wait deploy `wait_backend_container.sh` until `/api/ready` shows `checks.post_ready_prewarm=complete` → one compact `discovery.list` (`AGENTSTACK_MCP_OPERATOR_PREWARM=1` on VPS) → cert pid 4721 / matrix.
+- **RAG prod:** never `config.ai.embedding_provider=mock` or `RAG_EMBEDDING_PROVIDER=mock` on production; `context.get` may return `degraded.rag_memory=false` (E-110).
+
 ## References
 
 - Live catalog: `GET /mcp/actions` — filter `agents.*`; wire SoT per action via `discovery.describe`
