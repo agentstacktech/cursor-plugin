@@ -12,6 +12,10 @@ const norm = normalizeStepParams(1, { project_id: '1', limit: '5' });
 assert.equal(norm.project_id, 1);
 assert.equal(norm.limit, 5);
 
+const tenantScan = normalizeStepParams(1, { project_id: '1752', scan_profile: 'lite' });
+assert.equal(tenantScan.project_id, 1752);
+assert.equal(tenantScan.scan_profile, 'lite');
+
 const peeled = peelBusTextFlags([
   'reply_target=cursor-ops',
   '--text',

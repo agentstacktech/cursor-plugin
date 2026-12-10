@@ -9,7 +9,13 @@ export function normalizeStepParams(projectId, rawParams) {
   for (const [k, v] of Object.entries(params)) {
     params[k] = coerceCliParamValue(v, k);
   }
-  params.project_id = Number(projectId);
+  const hadExplicitPid =
+    Object.prototype.hasOwnProperty.call(rawParams, 'project_id') &&
+    rawParams.project_id != null &&
+    rawParams.project_id !== '';
+  if (!hadExplicitPid && Number.isFinite(projectId)) {
+    params.project_id = Number(projectId);
+  }
   return params;
 }
 
