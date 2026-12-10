@@ -14,7 +14,11 @@ import {
   responseSteps,
   synthesizeStepsFromWireEnvelope,
 } from './lib/mcpIntakePhased.mjs';
-import { batchTimeoutMs, heavyOperatorTimeoutMs } from './lib/mcpOpTimeout.mjs';
+import {
+  batchTimeoutMs,
+  busNotifyTimeoutMs,
+  timeoutMsForAction,
+} from './lib/mcpOpTimeout.mjs';
 
 test('intake total deadline covers sequential step budget', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
@@ -44,9 +48,9 @@ test('tail step timeouts are bounded per step', () => {
   delete process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS;
   delete process.env.AGENTSTACK_MCP_HEAVY_TIMEOUT_MS;
   assert.equal(intakeTailStepTimeoutMs('whoami'), 30_000);
-  assert.equal(intakeTailStepTimeoutMs('plan'), 120_000);
-  assert.equal(intakeTailStepTimeoutMs('reports'), 90_000);
-  assert.equal(intakeTailStepTimeoutMs('wg'), heavyOperatorTimeoutMs());
+  assert.equal(intakeTailStepTimeoutMs('plan'), 45_000);
+  assert.equal(intakeTailStepTimeoutMs('reports'), 45_000);
+  assert.equal(intakeTailStepTimeoutMs('wg'), 60_000);
   if (prevTail !== undefined) process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS = prevTail;
   else delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
   if (prevPlan !== undefined) process.env.AGENTSTACK_MCP_INTAKE_PLAN_TIMEOUT_MS = prevPlan;
@@ -65,9 +69,33 @@ test('batchTimeoutMs uses heaviest step in batch', () => {
   assert.ok(ms >= 120_000);
 });
 
-test('batchTimeoutMs treats bots.bus.ack like inbox poll budget', () => {
-  const ms = batchTimeoutMs({ steps: [{ action: 'bots.bus.ack' }] });
-  assert.ok(ms >= 90_000);
+test('batchTimeoutMs uses short bus notify budget for ack/reply', () => {
+  const prevInbox = process.env.AGENTSTACK_MCP_INTAKE_INBOX_TIMEOUT_MS;
+  const prevBus = process.env.AGENTSTACK_MCP_BUS_NOTIFY_TIMEOUT_MS;
+  process.env.AGENTSTACK_MCP_INTAKE_INBOX_TIMEOUT_MS = '90000';
+  process.env.AGENTSTACK_MCP_BUS_NOTIFY_TIMEOUT_MS = '45000';
+  try {
+    const notifyMs = busNotifyTimeoutMs();
+    const ack = batchTimeoutMs({ steps: [{ action: 'bots.bus.ack' }] });
+    const reply = batchTimeoutMs({ steps: [{ action: 'bots.bus.reply' }] });
+    const inbox = timeoutMsForAction('bots.bus.inbox_operator_intake');
+    assert.equal(ack, notifyMs);
+    assert.equal(reply, notifyMs);
+    assert.equal(notifyMs, 45_000);
+    assert.equal(inbox, 90_000);
+    assert.ok(inbox > notifyMs);
+  } finally {
+    if (prevInbox !== undefined) {
+      process.env.AGENTSTACK_MCP_INTAKE_INBOX_TIMEOUT_MS = prevInbox;
+    } else {
+      delete process.env.AGENTSTACK_MCP_INTAKE_INBOX_TIMEOUT_MS;
+    }
+    if (prevBus !== undefined) {
+      process.env.AGENTSTACK_MCP_BUS_NOTIFY_TIMEOUT_MS = prevBus;
+    } else {
+      delete process.env.AGENTSTACK_MCP_BUS_NOTIFY_TIMEOUT_MS;
+    }
+  }
 });
 
 test('stale intake lock helper is exported', () => {

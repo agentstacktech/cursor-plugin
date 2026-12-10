@@ -47,7 +47,11 @@ import {
   normalizeNotifyChannel,
 } from './lib/mcpBusNotify.mjs';
 import { paramsFromTail } from './lib/mcpOpParams.mjs';
-import { warmOperatorProjectVisibility } from './lib/mcpOperatorProjectWarm.mjs';
+import {
+  shouldWarmOperatorProjectVisibility,
+  warmOperatorProjectVisibility,
+} from './lib/mcpOperatorProjectWarm.mjs';
+import { busNotifyTimeoutMs } from './lib/mcpOpTimeout.mjs';
 import { emitOpProgress, opProgressLogPath } from './lib/mcpOpProgress.mjs';
 import { planRevisionFromExecute } from './lib/mcpOpStepData.mjs';
 import {
@@ -703,19 +707,25 @@ async function main() {
     }
     case 'ack': {
       const params = paramsFromTail(projectId, tail);
-      await warmOperatorProjectVisibility(projectId);
+      if (shouldWarmOperatorProjectVisibility()) {
+        await warmOperatorProjectVisibility(projectId);
+      }
       batch = singleActionBatch('bots.bus.ack', params, projectId, 'mcp-op ack');
       break;
     }
     case 'reply': {
       const params = await busActionParamsFromTail(projectId, tail);
-      await warmOperatorProjectVisibility(projectId);
+      if (shouldWarmOperatorProjectVisibility()) {
+        await warmOperatorProjectVisibility(projectId);
+      }
       batch = singleActionBatch('bots.bus.reply', params, projectId, 'mcp-op reply');
       break;
     }
     case 'ask': {
       const params = await busActionParamsFromTail(projectId, tail);
-      await warmOperatorProjectVisibility(projectId);
+      if (shouldWarmOperatorProjectVisibility()) {
+        await warmOperatorProjectVisibility(projectId);
+      }
       batch = singleActionBatch('bots.bus.ask', params, projectId, 'mcp-op ask');
       break;
     }
@@ -734,13 +744,12 @@ async function main() {
         process.exit(2);
       }
       const step = buildNotifyStep(channel, projectId, resolved, extra);
-      batch = singleActionBatch(
-        step.action,
-        step.params,
-        projectId,
-        step.label,
+      const { compact } = await runSingleBatch(
+        singleActionBatch(step.action, step.params, projectId, step.label),
+        { full, timeoutMs: busNotifyTimeoutMs() },
       );
-      break;
+      emitOpResult(compact);
+      return;
     }
     case 'run':
     case 'exec': {

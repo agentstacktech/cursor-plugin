@@ -32,13 +32,18 @@ export function workNextFullHydrateParams(pid, overrides = {}) {
   return workNextWithEligibilityParams(pid, overrides);
 }
 
-/** When packet says fleet_skipped / claim path needs G2 eligibility. */
+/** Full hydrate + fleet eligibility (not rank_only — INC-155654-01 / LIR-32). */
 export function workNextWithEligibilityParams(pid, overrides = {}) {
-  return {
-    ...compactWorkNextParams(pid),
+  const base = {
+    project_id: pid,
+    detail: 'full',
     include_execution_eligibility: true,
-    ...overrides,
+    claim: false,
+    repair: false,
   };
+  const o = { ...overrides };
+  delete o.rank_only;
+  return { ...base, ...o };
 }
 
 /**

@@ -40,7 +40,8 @@ See repo `docs/AGENT_PROTOCOL.md` (execute vs read). CI: `npm run audit:read-boo
 3. If `next_action` is set, call that action. Do not `discovery.search`.
 4. Default `detail=compact` **without** expand. Add `expand: ["instruction_packet", "blocked_work"]` only when `state=blocked` — see `discovery.describe` → `agents.work_next` → `loop_compact.recommended_expand`. Avoid standing `detail=full` poll; use `expand[]` panels. When `blocked_reason=operator_closure`, do not treat `hydrate_mode=rank_only` as success — follow recovery ladder.
 5. Cheap batch on one sync `agentstack.execute`: `agents.work_next`, `agents.plan_get`, `agents.plan_claim` (same `project_id` + `home`). When `plan_get` and `work_next` share a batch, the controller stamps `_work_graph_batch_handoff` so compact `plan_get` may build claim eligibility without `include_claimable` on every solo read.
-6. One per sync execute: `agents.plan_propose`, `agents.plan_apply_proposal`, `agents.plan_recovery_scan`, `context.get`, plus heavy LLM (`bots.simulate`, `agents.run` with `wait=true`).
+6. **Multi-agent (many Cursor chats, one API key):** compact poll returns `work_candidates[]` rotated by `diagnostics.dispatch_key` (from `context.trace_id` per execute). Pick **your** row’s `claim_params.node_ids` + `if_match_revision` — do not all claim `work_candidates[0]`. CAS `agents.plan_claim` ensures only one winner per leaf; on `plan_claim_owner_conflict`, retry unpinned `limit=1` or the next candidate id.
+7. One per sync execute: `agents.plan_propose`, `agents.plan_apply_proposal`, `agents.plan_recovery_scan`, `context.get`, plus heavy LLM (`bots.simulate`, `agents.run` with `wait=true`).
 
 ## `result_kind` before claim
 

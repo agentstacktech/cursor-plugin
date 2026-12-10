@@ -21,8 +21,14 @@ import {
   platformIntakeInboxBatch,
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
+  platformIntakeWhoamiInboxBatch,
 } from './mcpOpPresets.mjs';
 import { heavyOperatorTimeoutMs } from './mcpOpTimeout.mjs';
+
+function intakeWgUsesHeavyBudget() {
+  const v = String(process.env.AGENTSTACK_MCP_INTAKE_WG_HEAVY || '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
 import {
   revisionOnlyPlanGetParams,
   compactWorkNextParams,
@@ -130,9 +136,13 @@ export function intakeBlockedOnRegistry(view) {
 }
 
 /** @param {() => Promise<object>} runBatch */
-export async function executeIntakeWhoamiWithRegistryRetry(runBatch, httpOpts = {}) {
+export async function executeIntakeWhoamiWithRegistryRetry(
+  runBatch,
+  httpOpts = {},
+  { timeoutMs } = {},
+) {
   const batchOpts = {
-    timeoutMs: intakeStepTimeoutMs('whoami'),
+    timeoutMs: timeoutMs ?? intakeStepTimeoutMs('whoami'),
     maxAttempts: intakeMaxHttpAttempts(),
     ...httpOpts,
   };
@@ -148,12 +158,19 @@ export async function executeIntakeWhoamiWithRegistryRetry(runBatch, httpOpts = 
 }
 
 export function intakeSequentialBudgetMs() {
-  const inbox = skipInbox() ? 0 : intakeInboxTimeoutMs();
+  const whoami = intakeStepTimeoutMs('whoami');
+  const inboxT = skipInbox() ? 0 : intakeInboxTimeoutMs();
+  const head =
+    skipInbox() || inboxT === 0
+      ? whoami
+      : intakeSplitWhoamiInbox()
+        ? whoami + inboxT
+        : Math.max(whoami, inboxT);
   const tail =
     intakeStepTimeoutMs('plan') +
     intakeStepTimeoutMs('reports') +
     intakeStepTimeoutMs('wg');
-  return intakeStepTimeoutMs('whoami') + inbox + tail;
+  return head + tail;
 }
 
 /** Wall-clock cap for the whole phased intake (avoids ~4×HTTP retry × multi-phase hang). */
@@ -167,8 +184,8 @@ export function intakeTotalTimeoutMs() {
 }
 
 export function intakeMaxHttpAttempts() {
-  const n = Number(process.env.AGENTSTACK_MCP_INTAKE_HTTP_MAX_ATTEMPTS || 4);
-  return Math.max(1, Math.min(4, Number.isFinite(n) && n > 0 ? n : 4));
+  const n = Number(process.env.AGENTSTACK_MCP_INTAKE_HTTP_MAX_ATTEMPTS || 2);
+  return Math.max(1, Math.min(4, Number.isFinite(n) && n > 0 ? n : 2));
 }
 
 function intakeDeadlinePromise(ms, onFire) {
@@ -216,9 +233,9 @@ export function intakeDeadlineFailure(started) {
 
 const TAIL_STEP_TIMEOUT_DEFAULTS = {
   whoami: 30_000,
-  plan: 120_000,
-  reports: 90_000,
-  wg: 120_000,
+  plan: 45_000,
+  reports: 45_000,
+  wg: 60_000,
 };
 
 export function intakeStepTimeoutMs(stepId) {
@@ -233,10 +250,23 @@ export function intakeStepTimeoutMs(stepId) {
     return Math.max(10_000, fallback);
   }
   let ms = base;
-  if (String(stepId) === 'wg') {
+  if (String(stepId) === 'wg' && intakeWgUsesHeavyBudget()) {
     ms = Math.max(ms, heavyOperatorTimeoutMs());
   }
   return ms;
+}
+
+/** Single HTTP tail handoff (plan + reports + compact work_next). */
+export function intakeTailHandoffTimeoutMs() {
+  const env = Number(process.env.AGENTSTACK_MCP_INTAKE_TAIL_HANDOFF_TIMEOUT_MS || '');
+  if (Number.isFinite(env) && env > 0) {
+    return Math.max(30_000, env);
+  }
+  return Math.max(
+    intakeStepTimeoutMs('plan'),
+    intakeStepTimeoutMs('reports'),
+    intakeStepTimeoutMs('wg'),
+  );
 }
 
 /** @deprecated use intakeStepTimeoutMs */
@@ -361,6 +391,11 @@ async function runInboxPhase(pid, httpOpts = {}) {
 function envFlag(name) {
   const v = String(process.env[name] || '').trim().toLowerCase();
   return v === '1' || v === 'true' || v === 'yes';
+}
+
+/** Split whoami and inbox into separate HTTP flights (legacy stall isolation). */
+function intakeSplitWhoamiInbox() {
+  return envFlag('AGENTSTACK_MCP_INTAKE_SPLIT_WHOAMI_INBOX');
 }
 
 function intakeTailCombinedBatchEnabled() {
@@ -510,11 +545,7 @@ export async function runTailPhase(pid, httpOpts = {}) {
   }
   const tailBatch = platformIntakeTailBatch(pid);
   const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
-  const timeoutMs = Math.max(
-    intakeTailStepTimeoutMs('wg'),
-    intakeTailStepTimeoutMs('plan'),
-    intakeTailStepTimeoutMs('reports'),
-  );
+  const timeoutMs = intakeTailHandoffTimeoutMs();
   if (intakeTailPhasedRevisionEnabled()) {
     return runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts);
   }
@@ -705,26 +736,94 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
   const httpOpts = abortSignal ? { signal: abortSignal } : {};
   const started = Date.now();
   const timings = {};
-  phaseLog('intake: whoami …');
+  const t0 = Date.now();
     let whoami;
-    const t0 = Date.now();
-    try {
-      whoami = await executeIntakeWhoamiWithRegistryRetry(
-        () => platformIntakeWhoamiBatch(pid),
-        httpOpts,
+    let inbox;
+    let fallback;
+    let inboxSkipped = skipInbox();
+    if (inboxSkipped) {
+      phaseLog('intake: whoami (skip inbox) …');
+      try {
+        whoami = await executeIntakeWhoamiWithRegistryRetry(
+          () => platformIntakeWhoamiBatch(pid),
+          httpOpts,
+        );
+      } catch (err) {
+        whoami = intakeStepErrorEnvelope(
+          'mcp-op intake whoami',
+          'whoami',
+          'bots.bus.whoami',
+          err,
+        );
+      }
+      timings.whoami_ms = Date.now() - t0;
+      timings.inbox_ms = 0;
+    } else if (intakeSplitWhoamiInbox()) {
+      phaseLog('intake: whoami …');
+      try {
+        whoami = await executeIntakeWhoamiWithRegistryRetry(
+          () => platformIntakeWhoamiBatch(pid),
+          httpOpts,
+        );
+      } catch (err) {
+        whoami = intakeStepErrorEnvelope(
+          'mcp-op intake whoami',
+          'whoami',
+          'bots.bus.whoami',
+          err,
+        );
+      }
+      timings.whoami_ms = Date.now() - t0;
+      const tInbox = Date.now();
+      ({ inbox, fallback, skipInbox: inboxSkipped } = await runInboxPhase(pid, httpOpts));
+      timings.inbox_ms = Date.now() - tInbox;
+    } else {
+      phaseLog('intake: whoami+inbox (single HTTP) …');
+      const whoamiInboxTimeout = Math.max(
+        intakeStepTimeoutMs('whoami'),
+        intakeInboxTimeoutMs(),
       );
-    } catch (err) {
-      whoami = intakeStepErrorEnvelope(
-        'mcp-op intake whoami',
-        'whoami',
-        'bots.bus.whoami',
-        err,
-      );
+      try {
+        const combined = await executeIntakeWhoamiWithRegistryRetry(
+          () => platformIntakeWhoamiInboxBatch(pid),
+          httpOpts,
+          { timeoutMs: whoamiInboxTimeout },
+        );
+        const steps = responseSteps(combined);
+        whoami = {
+          ...combined,
+          steps: steps.filter(
+            (s) => s?.id === 'whoami' || s?.action === 'bots.bus.whoami',
+          ),
+        };
+        inbox = {
+          ...combined,
+          steps: steps.filter(
+            (s) =>
+              s?.id === 'inbox' || s?.action === 'bots.bus.inbox_operator_intake',
+          ),
+        };
+        if (inboxActionNotFound(inbox)) {
+          const fb = await runInboxPhase(pid, httpOpts);
+          fallback = fb.fallback;
+        }
+      } catch (err) {
+        whoami = intakeStepErrorEnvelope(
+          'mcp-op intake whoami+inbox',
+          'whoami',
+          'bots.bus.whoami',
+          err,
+        );
+        inbox = intakeStepErrorEnvelope(
+          'mcp-op intake whoami+inbox',
+          'inbox',
+          'bots.bus.inbox_operator_intake',
+          err,
+        );
+      }
+      timings.whoami_ms = Date.now() - t0;
+      timings.inbox_ms = 0;
     }
-    timings.whoami_ms = Date.now() - t0;
-    const tInbox = Date.now();
-    const { inbox, fallback, skipInbox: inboxSkipped } = await runInboxPhase(pid, httpOpts);
-    timings.inbox_ms = Date.now() - tInbox;
     const tTail = Date.now();
     let tail;
     if (intakeBlockedOnRegistry(whoami)) {

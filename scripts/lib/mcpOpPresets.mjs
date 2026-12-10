@@ -12,9 +12,9 @@ export const OPERATOR_HANDLES = ['cursor-ops', 'cursor-deploy'];
 
 const INBOX_PARAMS = {
   reply_for_scope: 'pending',
-  include_messages: true,
+  include_messages: false,
   limit: 8,
-  messages_limit: 5,
+  messages_limit: 3,
 };
 
 function intakeOptions(goal) {
@@ -27,6 +27,22 @@ export function platformIntakeWhoamiBatch(pid = 1) {
     context: { project_id: pid },
     options: intakeOptions('mcp-op intake whoami'),
     steps: [{ id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } }],
+  };
+}
+
+/** Whoami + inbox in one HTTP flight (default phased intake). */
+export function platformIntakeWhoamiInboxBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake whoami+inbox'),
+    steps: [
+      { id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } },
+      {
+        id: 'inbox',
+        action: 'bots.bus.inbox_operator_intake',
+        params: { project_id: pid, ...INBOX_PARAMS },
+      },
+    ],
   };
 }
 

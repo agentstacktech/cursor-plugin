@@ -45,6 +45,10 @@ test('parseMcpOpArgv --step collects chunks via hook', () => {
 });
 
 test('intake --tail-reports-only completes under degraded budget', async (t) => {
+  if (process.env.AGENTSTACK_LIVE_MCP_TESTS !== '1') {
+    t.skip('live MCP opt-in (set AGENTSTACK_LIVE_MCP_TESTS=1)');
+    return;
+  }
   if (process.env.AGENTSTACK_SKIP_LIVE_MCP_TESTS === '1') {
     t.skip('live MCP skipped (AGENTSTACK_SKIP_LIVE_MCP_TESTS=1)');
     return;

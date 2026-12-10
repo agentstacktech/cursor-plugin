@@ -34,6 +34,28 @@ function lightProbeTimeoutMs() {
   );
 }
 
+/** One-shot bus notify / reply / send / ack (not inbox polling). */
+export function busNotifyTimeoutMs() {
+  return Math.max(
+    15_000,
+    Number(process.env.AGENTSTACK_MCP_BUS_NOTIFY_TIMEOUT_MS || 45_000),
+  );
+}
+
+function busInboxPollTimeoutMs() {
+  return Math.max(
+    20_000,
+    Number(process.env.AGENTSTACK_MCP_INTAKE_INBOX_TIMEOUT_MS || 90_000),
+  );
+}
+
+const BUS_NOTIFY_ACTIONS = new Set([
+  'bots.bus.reply',
+  'bots.bus.send',
+  'bots.bus.ask',
+  'bots.bus.ack',
+]);
+
 /** agents.work_next / heavy sync execute steps */
 export function timeoutMsForAction(action) {
   const id = String(action || '');
@@ -44,13 +66,22 @@ export function timeoutMsForAction(action) {
     return heavyOperatorTimeoutMs();
   }
   if (id.startsWith('diagnostics.reports.backlog')) {
-    return Math.max(defaultOperatorTimeoutMs(), 60_000);
+    return Math.max(20_000, 60_000);
   }
-  if (id.startsWith('bots.bus.inbox') || id === 'bots.bus.ack' || id === 'bots.bus.reply') {
+  if (id === 'diagnostics.report_get' || id === 'diagnostics.report_list') {
+    return Math.max(20_000, 60_000);
+  }
+  if (id === 'diagnostics.report_update') {
     return Math.max(
       20_000,
-      Number(process.env.AGENTSTACK_MCP_INTAKE_INBOX_TIMEOUT_MS || 90_000),
+      Number(process.env.AGENTSTACK_MCP_REPORT_UPDATE_TIMEOUT_MS || 75_000),
     );
+  }
+  if (BUS_NOTIFY_ACTIONS.has(id)) {
+    return busNotifyTimeoutMs();
+  }
+  if (id.startsWith('bots.bus.inbox')) {
+    return busInboxPollTimeoutMs();
   }
   if (id === 'bots.bus.whoami') {
     return Math.max(20_000, 45_000);

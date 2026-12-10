@@ -22,8 +22,11 @@ export function singleActionBatch(action, params, projectId, goal) {
   };
 }
 
-export async function runSingleBatch(batch, { full = false } = {}) {
-  const timeoutMs = batchTimeoutMs(batch);
+export async function runSingleBatch(batch, { full = false, timeoutMs: timeoutOverride } = {}) {
+  const timeoutMs =
+    Number.isFinite(timeoutOverride) && timeoutOverride > 0
+      ? timeoutOverride
+      : batchTimeoutMs(batch);
   const raw = await executeBatch(batch, { timeoutMs });
   const compact = compactExecuteSummary(raw, { full });
   return { raw, compact };
