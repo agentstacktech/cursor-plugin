@@ -121,7 +121,7 @@ Copilot UI exposes the same ladder; do not raw `projects.patch_data` on full `ta
 - Post-mutation verification reads must survive ingress coalesce: set `options.verification: true` on the step, or use distinct params after `projects.patch_data` / `script.*` / `logic.*`.
 - `ingress_dropped_step_ids` / `workflow_diagnostics.batch_ingress_steps_coalesced` are **optimizations**, not handler failures — root `ok: true` unless `code` is `discovery_search_collapsed` (unsafe duplicate search).
 - Scheduler stored ids are **`task_YYYYMMDD_HHMMSS_ffffff`** (`opaque_id`) — not UUIDs. Dispatch command registry: `scheduler.list_commands` (not `system.ping` in `scheduler.create_task.command`).
-- Archive branch API: **`agents.plan_archive_branch`** — catalog alias `agents.plan_archive` only.
+- Archive branch API: **`agents.plan_archive_branch`** — legacy alias name `plan_archive` only (not a separate action id).
 
 ## Execute envelope (workflow spine)
 

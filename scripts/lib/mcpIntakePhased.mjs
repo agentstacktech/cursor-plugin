@@ -550,6 +550,9 @@ export async function runTailPhase(pid, httpOpts = {}) {
     return runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts);
   }
   if (intakeTailLegacySequentialEnabled()) {
+    phaseLog(
+      'intake: WARNING AGENTSTACK_MCP_INTAKE_TAIL_LEGACY=1 is deprecated — default single HTTP tail avoids triple graph load',
+    );
     return executeStepsSequential(tailBatch, {
       onStep: (step) => {
         const stepTimeoutMs = intakeTailStepTimeoutMs(step.id);

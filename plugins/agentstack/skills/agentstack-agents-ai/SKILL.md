@@ -171,6 +171,7 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `expired_claim` | agents.plan_reclaim_stale — lease expired; do not treat as dependency_blocked |
 | `wip_full` | Project WIP cap (config work_graph.max_in_progress, default 20) — complete/release in_progress claims; work_candidates may still list blocked-ready work; retry plan_claim when room returns |
 | `plan_graph_load_failed` | DNA/graph slice failed to load — plan_get (compact) then retry. If patch used a long title (>256), use patch_text or shorten title; see validation_error + field=title instead of this code when preflight maps PGVE. |
+| `generation_env_mismatch` | auto_generation_mode is off — call generation.fork or omit env_uuid on reads |
 | `plan_graph_unavailable` | The scoped graph stayed unavailable after one cache-bypass reload - inspect agents.plan_get (compact); if it also fails, stop claiming work and report a graph/storage incident. |
 | `pin_inventory_full` | Goal pin inventory at active_max — unpin a slot (plan affinity) then retry agents.plan_claim |
 | `pin_slot_not_found` | No matching goal pin slot for skill_id and agent_id — agents.plan_get pin_slots then retry |

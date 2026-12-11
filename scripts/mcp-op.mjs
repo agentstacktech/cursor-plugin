@@ -111,6 +111,7 @@ Commands:
   describe            discovery.describe action=…
   report-prefill      diagnostics.report from packet hints
   ingest-orphans      diagnostics.reports.ingest_orphans
+  reconcile-resolved-wg  diagnostics.reports.reconcile_resolved_wg_leaves (dry_run default)
   hosting-status|hosting-journal  hosting git journal
   switch-project      auth.switch_project (apply_bearer only)
   batch-resume        --file envelope.json replay from failed_step_index
@@ -651,6 +652,20 @@ async function main() {
       );
       break;
     }
+    case 'reconcile-resolved-wg': {
+      const rr = paramsFromTail(projectId, tail);
+      if (rr.dry_run === undefined) rr.dry_run = true;
+      const { stampIntakeMutateSemantic } = await import('./lib/mcpIntakeSemanticAnchor.mjs');
+      batch = stampIntakeMutateSemantic(
+        singleActionBatch(
+          'diagnostics.reports.reconcile_resolved_wg_leaves',
+          rr,
+          projectId,
+          'mcp-op reconcile-resolved-wg',
+        ),
+      );
+      break;
+    }
     case 'hosting-status': {
       const hs = hostingStatusBatch(projectId, paramsFromTail(projectId, tail));
       const { compact } = await runSingleBatch(hs, { full });
@@ -794,6 +809,12 @@ async function main() {
 
 main().catch((err) => {
   if (err?.code === 'EINTAKELOCK') {
+    console.error(
+      String(
+        err?.message ||
+          'mcp_intake_lock_busy — another intake flight is running; retry with --break-lock or mcp:intake:fast',
+      ),
+    );
     process.exit(2);
   }
   console.error(String(err?.message || err));
