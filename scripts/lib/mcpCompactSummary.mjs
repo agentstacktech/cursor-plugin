@@ -18,6 +18,8 @@ export function stepResultData(step) {
   }
   const hoisted = pickHoistedBacklogFields(step?.result, step);
   if (Object.keys(hoisted).length > 0) return hoisted;
+  const rootHoist = pickHoistedBacklogFields(step);
+  if (Object.keys(rootHoist).length > 0) return rootHoist;
   return step?.data;
 }
 
