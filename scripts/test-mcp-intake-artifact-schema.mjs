@@ -62,6 +62,23 @@ test('buildIntakeArtifactFields S3-only orphans prefer work_next', () => {
   assert.deepEqual(fields.merged_actionable.report_ids, []);
 });
 
+test('buildIntakeArtifactFields sets before_claim when work_next requires full hydrate', () => {
+  const view = {
+    steps: [
+      {
+        action: 'agents.work_next',
+        status: 'success',
+        result: {
+          data: { operator_claim_requires_full_hydrate: true, graph_revision: 2174 },
+        },
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.merged_actionable.operator_claim_requires_full_hydrate, true);
+  assert.equal(fields.merged_actionable.before_claim, 'npm run mcp:op -- work-next');
+});
+
 test('buildIntakeArtifactFields exposes plan_revision_at_intake from plan_get step', () => {
   const view = {
     steps: [

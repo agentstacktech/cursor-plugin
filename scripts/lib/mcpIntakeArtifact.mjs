@@ -154,6 +154,8 @@ export function buildIntakeArtifactFields(view, projectId) {
   const planStep = steps.find((s) => s?.action === 'agents.plan_get');
   const planOnlyRev = revisionFromStep(planStep);
   const wgStep = steps.find((s) => s?.action === 'agents.work_next');
+  const wgData = wgStep ? stepResultData(wgStep) : null;
+  const claimRequiresFullHydrate = wgData?.operator_claim_requires_full_hydrate === true;
   const wgRev = revisionFromStep(wgStep);
   const planRev = {
     plan_revision: planRevN > 0 ? planRevN : null,
@@ -200,6 +202,12 @@ export function buildIntakeArtifactFields(view, projectId) {
       prefer,
       report_ids: actionIds,
       suggested_report_ids: actionIds,
+      ...(claimRequiresFullHydrate
+        ? {
+            operator_claim_requires_full_hydrate: true,
+            before_claim: 'npm run mcp:op -- work-next',
+          }
+        : {}),
       pending_inbox_handles: pending
         .map((p) => (typeof p === 'object' ? p.handle : null))
         .filter(Boolean),
