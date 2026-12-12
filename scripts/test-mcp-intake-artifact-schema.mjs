@@ -37,6 +37,31 @@ test('buildIntakeArtifactFields prefers orphan_ingest when orphans exist', () =>
   assert.deepEqual(fields.merged_actionable.suggested_report_ids, ['rpt-a', 'rpt-b']);
 });
 
+test('buildIntakeArtifactFields S3-only orphans prefer work_next', () => {
+  const view = {
+    steps: [
+      {
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: {
+          data: {
+            orphan_count: 2,
+            orphan_ingestable_count: 0,
+            orphan_reports: [
+              { report_id: 'rpt-a', severity: 's3' },
+              { report_id: 'rpt-b', severity: 'S3' },
+            ],
+          },
+        },
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.merged_actionable.prefer, 'work_next');
+  assert.equal(fields.orphan_backlog.orphan_ingestable_count, 0);
+  assert.deepEqual(fields.merged_actionable.report_ids, []);
+});
+
 test('buildIntakeArtifactFields exposes plan_revision_at_intake from plan_get step', () => {
   const view = {
     steps: [

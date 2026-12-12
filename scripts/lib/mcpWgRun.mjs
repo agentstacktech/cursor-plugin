@@ -146,9 +146,11 @@ export async function ensureClaimAgentId(projectId, params, label) {
   phaseLog(`${label}: prefetch agent_id …`);
   let agentId = await prefetchDefaultClaimAgentId(projectId);
   const nodeIds = params.node_ids;
-  const singleNode =
-    Array.isArray(nodeIds) && nodeIds.length === 1 ? String(nodeIds[0] || '').trim() : '';
-  if (!agentId && singleNode) {
+  const ensureNode =
+    Array.isArray(nodeIds) && nodeIds.length
+      ? String(nodeIds[0] || '').trim()
+      : '';
+  if (!agentId && ensureNode) {
     try {
       const ensureRaw = await executeBatch(
         {
@@ -158,7 +160,7 @@ export async function ensureClaimAgentId(projectId, params, label) {
             {
               id: 'ensure',
               action: 'agents.ensure_agent',
-              params: { project_id: projectId, node_id: singleNode, create: false },
+              params: { project_id: projectId, node_id: ensureNode, create: false },
             },
           ],
         },

@@ -3,11 +3,21 @@
  * Failed-step hoisting: extractFailedStepMeta (SDK parseMcpExecuteUiOutcome parity).
  */
 import { extractFailedStepMeta } from './mcpOpUiOutcome.mjs';
+import {
+  MCP_DIAGNOSTICS_BACKLOG_HOIST_KEYS,
+  pickHoistedBacklogFields,
+} from './mcpWireHoistKeys.mjs';
 
 export function stepResultData(step) {
   const r = step?.result;
-  if (r?.data && typeof r.data === 'object') return r.data;
-  if (r && typeof r === 'object') return r;
+  if (r?.data && typeof r.data === 'object') {
+    return { ...r.data, ...pickHoistedBacklogFields(r, step) };
+  }
+  if (r && typeof r === 'object' && Object.keys(r).length > 0) {
+    return { ...r, ...pickHoistedBacklogFields(step) };
+  }
+  const hoisted = pickHoistedBacklogFields(step?.result, step);
+  if (Object.keys(hoisted).length > 0) return hoisted;
   return step?.data;
 }
 
@@ -88,13 +98,34 @@ function workNextSummary(data) {
 
 function backlogSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
-  return {
+  const out = {
     orphan_count: data.orphan_count,
+    orphan_ingestable_count: data.orphan_ingestable_count,
     open_count: data.open_count,
-    cache_hit: data.cache_meta?.hit,
+    cache_hit: data.cache_meta?.hit ?? data.cache_hit,
     top_orphan_ids: Array.isArray(data.orphan_reports)
       ? data.orphan_reports.slice(0, 5).map((r) => r.id || r.report_id)
       : undefined,
+  };
+  if (data.ingest_ready === false || data.ingest_ready === true) {
+    out.ingest_ready = data.ingest_ready;
+  }
+  return out;
+}
+
+function graphHealthSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const cleanup = data.cleanup_preview ?? data.graph_health?.cleanup_preview;
+  const limits = data.graph_limits ?? data.plan_graph?.limits ?? data.graph_health?.graph_limits;
+  return {
+    health_ok: data.health_ok,
+    finding_count: data.finding_count,
+    ingest_ready: limits?.ingest_ready,
+    bytes_estimate: limits?.bytes_estimate ?? cleanup?.bytes_estimate,
+    byte_pressure: limits?.byte_pressure ?? cleanup?.byte_pressure,
+    spill_incomplete: limits?.spill_incomplete,
+    archivable_leaf_total_count: cleanup?.archivable_leaf_total_count,
+    recommended_follow_up: data.recommended_follow_up,
   };
 }
 
@@ -139,6 +170,7 @@ const BY_ACTION = {
   'agents.plan_apply_proposal': (data) =>
     pick(data, ['revision', 'applied', 'proposal_id']),
   'diagnostics.reports.backlog_summary': backlogSummary,
+  'agents.graph_health': graphHealthSummary,
   'hosting.git.status': hostingGitSummary,
   'hosting.journal.job_status': (data) =>
     pick(data, ['job_id', 'status', 'target', 'built_from_sha', 'error']),
@@ -201,6 +233,17 @@ function collapsedDataSummary(data) {
   if (data.orphan_count !== undefined) {
     return { kind: 'diagnostics.backlog', ...backlogSummary(data) };
   }
+  if (data.graph_health !== undefined || data.scan_profile === 'graph_health') {
+    return { kind: 'agents.graph_health', ...graphHealthSummary(data) };
+  }
+  if (data.dry_run === true && Array.isArray(data.candidates) && data.apply_action) {
+    return {
+      kind: 'diagnostics.reconcile_resolved',
+      dry_run: data.dry_run,
+      count: data.count,
+      candidate_node_ids: data.candidates.slice(0, 5).map((c) => c.node_id),
+    };
+  }
   return { keys: Object.keys(data).slice(0, 16) };
 }
 
@@ -225,6 +268,24 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
           collapsed: true,
           summary: collapsedDataSummary(data),
         };
+      }
+      const single =
+        executeResponse?.data?.steps?.[0] ??
+        (Array.isArray(executeResponse?.steps) ? executeResponse.steps[0] : null);
+      const stepPayload = single?.result ?? single?.data;
+      if (stepPayload && typeof stepPayload === 'object') {
+        return {
+          ok: true,
+          collapsed: true,
+          summary: collapsedDataSummary(stepPayload),
+        };
+      }
+      const hoisted = {};
+      for (const key of MCP_DIAGNOSTICS_BACKLOG_HOIST_KEYS) {
+        if (executeResponse?.[key] !== undefined) hoisted[key] = executeResponse[key];
+      }
+      if (Object.keys(hoisted).length > 0) {
+        return { ok: true, collapsed: true, summary: { kind: 'diagnostics.backlog', ...hoisted } };
       }
     }
     const rootErr = executeResponse?.error;

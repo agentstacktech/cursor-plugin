@@ -3,6 +3,7 @@
  * @see deploy/vps/scripts/_bus_intake_batch.py assemble_bus_intake_snapshot
  */
 import { stepResultData } from './mcpCompactSummary.mjs';
+import { pickHoistedBacklogFields } from './mcpWireHoistKeys.mjs';
 import {
   planRevisionFromIntakeResponse,
   responseSteps,
@@ -33,6 +34,11 @@ function orphanCountFromWorkNext(view) {
 
 function backlogFromView(view) {
   const steps = responseSteps(view);
+  const envelopeHoist = pickHoistedBacklogFields(
+    view,
+    view?.tail_execute,
+    view?.execute,
+  );
   const step = steps.find((s) => s?.action === 'diagnostics.reports.backlog_summary');
   if (!step) {
     const wnOrphans = orphanCountFromWorkNext(view);
@@ -44,28 +50,84 @@ function backlogFromView(view) {
     };
   }
   const data = stepResultData(step);
-  const payload = data?.data ?? data;
+  let payload = data?.data ?? data;
+  if (!payload || typeof payload !== 'object') {
+    payload = {
+      ...envelopeHoist,
+      ...pickHoistedBacklogFields(step?.result, step, data, view),
+    };
+  } else {
+    payload = {
+      ...envelopeHoist,
+      ...payload,
+      ...pickHoistedBacklogFields(step?.result, step, view, payload),
+    };
+  }
+  if (
+    payload?.orphan_count === undefined &&
+    !Array.isArray(payload?.orphan_reports)
+  ) {
+    for (const altStep of steps) {
+      if (altStep === step) continue;
+      const alt = stepResultData(altStep);
+      const inner = alt?.data ?? alt;
+      if (
+        inner &&
+        typeof inner === 'object' &&
+        (inner.orphan_count !== undefined || Array.isArray(inner.orphan_reports))
+      ) {
+        payload = {
+          ...pickHoistedBacklogFields(altStep, view, inner),
+          ...inner,
+        };
+        break;
+      }
+    }
+  }
   const orphanReports = payload?.orphan_reports || [];
-  const orphanCount = Number(payload?.orphan_count || 0);
+  const rawOrphan = payload?.orphan_count;
+  const orphanCountKnown =
+    rawOrphan !== undefined && rawOrphan !== null && Number.isFinite(Number(rawOrphan));
+  const orphanCount = orphanCountKnown ? Number(rawOrphan) : 0;
   const suggestedIds = [];
+  const ingestableIds = [];
   const top = [];
   for (const row of orphanReports.slice(0, 20)) {
     const rid = String(row?.report_id || '').trim();
     if (!rid) continue;
+    const sev = String(row?.severity || '').trim().toLowerCase();
+    const isIngestable = sev !== 's3';
+    if (isIngestable) ingestableIds.push(rid);
     suggestedIds.push(rid);
     if (top.length < 10) top.push(rid);
   }
+  const hoistedIngestable = Number(payload?.orphan_ingestable_count);
+  let orphanIngestable = Number.isFinite(hoistedIngestable)
+    ? hoistedIngestable
+    : orphanReports.length > 0
+      ? ingestableIds.length
+      : null;
   let orphanCountFinal = orphanCount;
   const wnOrphans = orphanCountFromWorkNext(view);
   if (wnOrphans != null && wnOrphans > orphanCountFinal) {
     orphanCountFinal = wnOrphans;
   }
+  const countSource =
+    orphanCountKnown || (payload?.open_count !== undefined && top.length > 0)
+      ? 'backlog_summary'
+      : Object.keys(payload).length > 0
+        ? 'backlog_summary_partial'
+        : 'missing';
   return {
-    orphan_count: orphanCountFinal,
+    orphan_count: orphanCountKnown ? orphanCountFinal : null,
+    orphan_ingestable_count: orphanIngestable,
     top,
     suggested_ids: suggestedIds,
-    orphan_count_source: 'backlog_summary',
+    ingestable_ids: ingestableIds,
+    orphan_count_source: countSource,
     orphan_count_work_next: wnOrphans,
+    projection_stale: payload?.projection_stale,
+    open_count: payload?.open_count,
   };
 }
 
@@ -100,8 +162,26 @@ export function buildIntakeArtifactFields(view, projectId) {
   const planRevisionAtIntake =
     planOnlyRev.plan_revision ?? planOnlyRev.graph_revision ?? planRev.plan_revision;
   const backlog = backlogFromView(view);
-  const prefer = backlog.orphan_count > 0 ? 'orphan_ingest' : 'work_next';
+  const orphanN = backlog.orphan_count;
+  const ingestableN = backlog.orphan_ingestable_count;
+  const prefer =
+    orphanN != null &&
+    orphanN > 0 &&
+    ingestableN != null &&
+    Number(ingestableN) > 0
+      ? 'orphan_ingest'
+      : backlog.orphan_count_source === 'missing'
+        ? 'backlog_summary_refresh'
+        : 'work_next';
   const pending = pendingInboxFromView(view);
+  const actionIds =
+    ingestableN != null &&
+    Number(ingestableN) > 0 &&
+    backlog.ingestable_ids?.length
+      ? backlog.ingestable_ids
+      : ingestableN === 0 && orphanN != null && Number(orphanN) > 0
+        ? []
+        : backlog.suggested_ids;
   return {
     project_id: projectId,
     plan_revision: wgRev.plan_revision ?? planRev.plan_revision,
@@ -109,6 +189,7 @@ export function buildIntakeArtifactFields(view, projectId) {
     plan_revision_at_intake: planRevisionAtIntake,
     orphan_backlog: {
       orphan_count: backlog.orphan_count,
+      orphan_ingestable_count: backlog.orphan_ingestable_count ?? null,
       top: backlog.top,
       orphan_count_source: backlog.orphan_count_source,
       ...(backlog.orphan_count_work_next != null
@@ -117,8 +198,8 @@ export function buildIntakeArtifactFields(view, projectId) {
     },
     merged_actionable: {
       prefer,
-      report_ids: backlog.suggested_ids,
-      suggested_report_ids: backlog.suggested_ids,
+      report_ids: actionIds,
+      suggested_report_ids: actionIds,
       pending_inbox_handles: pending
         .map((p) => (typeof p === 'object' ? p.handle : null))
         .filter(Boolean),

@@ -1,0 +1,28 @@
+/** Parity with shared/mcp/wire_hoist_keys.py MCP_DIAGNOSTICS_BACKLOG_HOIST_KEYS */
+
+export const MCP_DIAGNOSTICS_BACKLOG_HOIST_KEYS = [
+  'orphan_count',
+  'orphan_ingestable_count',
+  'open_count',
+  'open_count_audited',
+  'linked_count',
+  'link_rate',
+  'graph_revision',
+  'projection_stale',
+];
+
+/**
+ * @param {object | null | undefined} sources — step, result, execute envelope (first wins per key)
+ */
+export function pickHoistedBacklogFields(...sources) {
+  const out = {};
+  for (const key of MCP_DIAGNOSTICS_BACKLOG_HOIST_KEYS) {
+    for (const src of sources) {
+      if (src && typeof src === 'object' && src[key] !== undefined) {
+        out[key] = src[key];
+        break;
+      }
+    }
+  }
+  return out;
+}

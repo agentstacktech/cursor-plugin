@@ -79,6 +79,63 @@ export function wgPlanRevisionBatch(pid = 1) {
 }
 
 /**
+ * plan_get + plan_claim in one HTTP batch — avoids CAS drift between separate wg-revision and claim.
+ * Omit if_match_revision on claim params; server uses batch graph prefetch / plan_expected_revision.
+ * @param {number} pid
+ * @param {Record<string, unknown>} claimParams
+ * @param {{ goal?: string }} [opts]
+ */
+export function wgClaimBatch(pid, claimParams, opts = {}) {
+  const params = { ...claimParams, project_id: pid };
+  delete params.if_match_revision;
+  return {
+    context: { project_id: pid },
+    options: { stopOnError: true, goal: opts.goal || 'mcp-op wg-claim' },
+    steps: [
+      {
+        id: 'revision',
+        action: 'agents.plan_get',
+        params: revisionOnlyPlanGetParams(pid),
+      },
+      {
+        id: 'claim',
+        action: 'agents.plan_claim',
+        params,
+        dependsOn: ['revision'],
+      },
+    ],
+  };
+}
+
+/**
+ * plan_get + plan_patch one batch — same CAS coalesce as wgClaimBatch.
+ * @param {number} pid
+ * @param {Record<string, unknown>} patchParams
+ * @param {{ goal?: string, stepId?: string }} [opts]
+ */
+export function wgPlanPatchBatch(pid, patchParams, opts = {}) {
+  const params = { ...patchParams, project_id: pid };
+  delete params.if_match_revision;
+  return {
+    context: { project_id: pid },
+    options: { stopOnError: true, goal: opts.goal || 'mcp-op wg-patch' },
+    steps: [
+      {
+        id: 'revision',
+        action: 'agents.plan_get',
+        params: revisionOnlyPlanGetParams(pid),
+      },
+      {
+        id: opts.stepId || 'patch',
+        action: 'agents.plan_patch',
+        params,
+        dependsOn: ['revision'],
+      },
+    ],
+  };
+}
+
+/**
  * plan_get (compact) → work_next (compact) — correct prefetch order, separate timeouts.
  * @param {number} pid
  * @param {{ plan?: object, work_next?: object }} [overrides]
@@ -135,21 +192,39 @@ export function wgCleanupPreviewBatch(pid = 1, overrides = {}) {
  */
 export function wgCleanupApplyBatch(pid = 1, overrides = {}) {
   const dryRun = overrides.dry_run !== false && overrides.dry_run !== 'false';
+  const params = {
+    project_id: pid,
+    home: 'project',
+    dry_run: dryRun,
+    max_apply: 12,
+    ...overrides,
+  };
+  if (!dryRun) {
+    delete params.if_match_revision;
+  }
+  const goal = dryRun ? 'mcp-op wg cleanup-apply dry' : 'mcp-op wg cleanup-apply';
+  const applyStep = {
+    id: 'cleanup_apply',
+    action: 'agents.plan_cleanup_apply',
+    params,
+  };
+  if (dryRun) {
+    return {
+      context: { project_id: pid },
+      options: { stopOnError: true, goal },
+      steps: [applyStep],
+    };
+  }
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op wg cleanup-apply' },
+    options: { stopOnError: true, goal },
     steps: [
       {
-        id: 'cleanup_apply',
-        action: 'agents.plan_cleanup_apply',
-        params: {
-          project_id: pid,
-          home: 'project',
-          dry_run: dryRun,
-          max_apply: 12,
-          ...overrides,
-        },
+        id: 'revision',
+        action: 'agents.plan_get',
+        params: revisionOnlyPlanGetParams(pid),
       },
+      { ...applyStep, dependsOn: ['revision'] },
     ],
   };
 }

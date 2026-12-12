@@ -67,15 +67,26 @@ import {
   reportResolveManyStepsFromTail,
   reportResolveParamsFromTail,
 } from './lib/mcpDiagnosticsCli.mjs';
-import { ensureClaimAgentId, ensureIfMatchRevision } from './lib/mcpWgRun.mjs';
+import { ensureClaimAgentId } from './lib/mcpWgRun.mjs';
 import {
   compactWorkNextParams,
+  workNextWithEligibilityParams,
   wgLoopBatch,
   wgPlanBodyBatch,
   wgPlanRevisionBatch,
   wgCleanupPreviewBatch,
   wgCleanupApplyBatch,
+  wgClaimBatch,
+  wgPlanPatchBatch,
 } from './lib/mcpWgPresets.mjs';
+
+/** Coalesced plan_get+plan_patch unless caller pins if_match_revision (replay scripts). */
+function resolvePlanPatchBatch(projectId, patchParams, goal) {
+  if (patchParams.if_match_revision !== undefined && patchParams.if_match_revision !== null) {
+    return singleActionBatch('agents.plan_patch', patchParams, projectId, goal);
+  }
+  return wgPlanPatchBatch(projectId, patchParams, { goal });
+}
 
 import { parseMcpOpArgv } from './lib/mcpOpArgv.mjs';
 import { printIntakeResult } from './lib/mcpOpIntakeEmit.mjs';
@@ -127,7 +138,7 @@ Options:
   --write-artifact    intake only: write docs/_generated/bus_intake_latest.json
   --skip-inbox        intake only: skip bots.bus.inbox_operator_intake (faster)
   --tail-phased       intake only: plan → reports → wg as 3 HTTP calls (pool-degraded)
-  --tail-reports-only intake only: backlog_summary only (plan/work_next shed)
+  --tail-reports-only intake only: backlog_summary (no plan_get/work_next — use when WG gated)
   --break-lock        intake only: remove stale single-flight lock if expired
   --through=gates|diff|promote  safe-cycle stop point
   --promote           safe-cycle: allow promote step (G0 gate reminder on stderr)
@@ -218,14 +229,22 @@ async function main() {
         breakLockCli,
       });
       return;
-    case 'work-next':
+    case 'work-next': {
+      const wnExtra = paramsFromTail(projectId, tail);
+      const rankOnly =
+        wnExtra.rank_only === true ||
+        String(wnExtra.rank_only || '').toLowerCase() === 'true';
+      const wnParams = rankOnly
+        ? compactWorkNextParams(projectId, wnExtra)
+        : workNextWithEligibilityParams(projectId, wnExtra);
       batch = singleActionBatch(
         'agents.work_next',
-        compactWorkNextParams(projectId, paramsFromTail(projectId, tail)),
+        wnParams,
         projectId,
         'mcp-op work-next',
       );
       break;
+    }
     case 'backlog':
       batch = singleActionBatch(
         'diagnostics.reports.backlog_summary',
@@ -276,15 +295,6 @@ async function main() {
       const ca = paramsFromTail(projectId, tail);
       if (ca.dry_run === 'false' || ca.dry_run === false) {
         ca.dry_run = false;
-        try {
-          await ensureIfMatchRevision(projectId, ca, 'wg-cleanup-apply');
-        } catch (err) {
-          if (err?.code === 'EREVISION') {
-            console.error('Could not read plan revision — pass if_match_revision= or run wg-revision');
-            process.exit(2);
-          }
-          throw err;
-        }
       } else {
         ca.dry_run = true;
       }
@@ -299,25 +309,25 @@ async function main() {
         process.exit(2);
       }
       try {
-        await ensureIfMatchRevision(projectId, claimParams, 'wg-claim');
         await ensureClaimAgentId(projectId, claimParams, 'wg-claim');
       } catch (err) {
-        if (err?.code === 'EREVISION') {
-          console.error('Could not read plan revision — pass if_match_revision= or run wg-revision');
-          process.exit(2);
-        }
         if (err?.code === 'EAGENT') {
           console.error('Could not resolve fleet agent_id — pass agent_id= or create a live fleet agent');
           process.exit(2);
         }
         throw err;
       }
-      batch = singleActionBatch(
-        'agents.plan_claim',
-        claimParams,
-        projectId,
-        'mcp-op wg-claim',
-      );
+      // Explicit if_match_revision still allowed for replay scripts; default path coalesces plan_get+claim.
+      if (claimParams.if_match_revision !== undefined && claimParams.if_match_revision !== null) {
+        batch = singleActionBatch(
+          'agents.plan_claim',
+          claimParams,
+          projectId,
+          'mcp-op wg-claim',
+        );
+      } else {
+        batch = wgClaimBatch(projectId, claimParams);
+      }
       break;
     }
     case 'wg-operator-close': {
@@ -335,28 +345,7 @@ async function main() {
         }
         throw err;
       }
-      try {
-        await ensureIfMatchRevision(projectId, closeParams, 'wg-operator-close');
-      } catch (err) {
-        if (err?.code === 'EBUSY') {
-          console.error(err.message);
-          console.error(
-            'Or pass if_match_revision= from intake (docs/_generated/bus_intake_latest.json plan_revision) when graph is shed',
-          );
-          process.exit(2);
-        }
-        if (err?.code === 'EREVISION') {
-          console.error('Could not read plan revision — pass if_match_revision=');
-          process.exit(2);
-        }
-        throw err;
-      }
-      batch = singleActionBatch(
-        'agents.plan_patch',
-        closeParams,
-        projectId,
-        'mcp-op wg-operator-close',
-      );
+      batch = resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close');
       break;
     }
     case 'wg-set-status': {
@@ -370,21 +359,7 @@ async function main() {
         }
         throw err;
       }
-      try {
-        await ensureIfMatchRevision(projectId, patchParams, 'wg-set-status');
-      } catch (err) {
-        if (err?.code === 'EREVISION') {
-          console.error('Could not read plan revision — pass if_match_revision=');
-          process.exit(2);
-        }
-        throw err;
-      }
-      batch = singleActionBatch(
-        'agents.plan_patch',
-        patchParams,
-        projectId,
-        'mcp-op wg-set-status',
-      );
+      batch = resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-set-status');
       break;
     }
     case 'wg-unblock': {
@@ -399,21 +374,7 @@ async function main() {
         }
         throw err;
       }
-      try {
-        await ensureIfMatchRevision(projectId, patchParams, 'wg-unblock');
-      } catch (err) {
-        if (err?.code === 'EREVISION') {
-          console.error('Could not read plan revision — pass if_match_revision=');
-          process.exit(2);
-        }
-        throw err;
-      }
-      batch = singleActionBatch(
-        'agents.plan_patch',
-        patchParams,
-        projectId,
-        'mcp-op wg-unblock',
-      );
+      batch = resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-unblock');
       const { compact, raw } = await runSingleBatch(batch, { full });
       emitOpResult(compact, {
         unblocked_count: patchParams._unblocked_count,
@@ -471,21 +432,7 @@ async function main() {
         console.error('wg-patch requires --ops-file path.json or --ops \'[...]\' (or archive_ids=)');
         process.exit(2);
       }
-      try {
-        await ensureIfMatchRevision(projectId, patchParams, 'wg-patch');
-      } catch (err) {
-        if (err?.code === 'EREVISION') {
-          console.error('Could not read plan revision — pass if_match_revision=');
-          process.exit(2);
-        }
-        throw err;
-      }
-      batch = singleActionBatch(
-        'agents.plan_patch',
-        patchParams,
-        projectId,
-        'mcp-op wg-patch',
-      );
+      batch = resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-patch');
       break;
     }
     case 'wg-body': {

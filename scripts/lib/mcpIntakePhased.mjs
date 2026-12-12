@@ -22,6 +22,7 @@ import {
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
   platformIntakeWhoamiInboxBatch,
+  platformIntakeWhoamiTailBatch,
 } from './mcpOpPresets.mjs';
 import { heavyOperatorTimeoutMs } from './mcpOpTimeout.mjs';
 
@@ -518,30 +519,16 @@ export function intakeTailReportsOnly() {
  */
 export async function runTailPhase(pid, httpOpts = {}) {
   if (intakeTailReportsOnlyEnabled()) {
-    phaseLog('intake: tail reports-only (+ revision poll, skip work_next) …');
-    const planRes = await executeIntakeTailStep(
-      pid,
-      {
-        id: 'plan',
-        action: 'agents.plan_get',
-        params: revisionOnlyPlanGetParams(pid),
-      },
-      httpOpts,
-    );
-    const planRev = planRevisionFromIntakeResponse(planRes);
-    const reportsRes = await executeIntakeTailStep(
+    phaseLog('intake: tail reports-only (backlog_summary — skip plan_get/work_next) …');
+    return executeIntakeTailStep(
       pid,
       {
         id: 'reports',
         action: 'diagnostics.reports.backlog_summary',
-        params: {
-          project_id: pid,
-          ...(planRev > 0 ? { plan_revision: planRev } : {}),
-        },
+        params: { project_id: pid },
       },
       httpOpts,
     );
-    return mergeExecuteViews([planRes, reportsRes]);
   }
   const tailBatch = platformIntakeTailBatch(pid);
   const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
@@ -701,6 +688,16 @@ async function acquireIntakeLock({ breakLock = false } = {}) {
     return;
   } catch (err) {
     if (err?.code !== 'EEXIST') throw err;
+    const racedStale = await removeStaleIntakeLockIfNeeded();
+    if (racedStale) {
+      phaseLog(`intake: cleared lock after EEXIST race (${racedStale})`);
+      await writeFile(
+        INTAKE_LOCK,
+        `${JSON.stringify({ pid: process.pid, started: Date.now() })}\n`,
+        { flag: 'wx' },
+      );
+      return;
+    }
   }
   const meta = await readIntakeLockMeta();
   phaseLog(
@@ -744,23 +741,60 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     let inbox;
     let fallback;
     let inboxSkipped = skipInbox();
+    let tailPreloaded = null;
     if (inboxSkipped) {
-      phaseLog('intake: whoami (skip inbox) …');
-      try {
-        whoami = await executeIntakeWhoamiWithRegistryRetry(
-          () => platformIntakeWhoamiBatch(pid),
-          httpOpts,
-        );
-      } catch (err) {
-        whoami = intakeStepErrorEnvelope(
-          'mcp-op intake whoami',
-          'whoami',
-          'bots.bus.whoami',
-          err,
-        );
-      }
-      timings.whoami_ms = Date.now() - t0;
       timings.inbox_ms = 0;
+      const splitWhoamiTail =
+        intakeTailPhasedRevisionEnabled() || intakeTailLegacySequentialEnabled();
+      if (!splitWhoamiTail) {
+        phaseLog('intake: whoami+tail (single HTTP, skip inbox) …');
+        const tCombined = Date.now();
+        try {
+          const combined = await executeIntakeWhoamiWithRegistryRetry(
+            () => platformIntakeWhoamiTailBatch(pid),
+            httpOpts,
+            { timeoutMs: intakeTailHandoffTimeoutMs() },
+          );
+          const steps = responseSteps(combined);
+          const isWhoamiStep = (s) =>
+            s?.id === 'whoami' || s?.action === 'bots.bus.whoami';
+          const isTailStep = (s) => ['plan', 'reports', 'wg'].includes(String(s?.id || ''));
+          whoami = {
+            ...combined,
+            steps: steps.filter(isWhoamiStep),
+          };
+          tailPreloaded = {
+            ...combined,
+            steps: steps.filter(isTailStep),
+          };
+          timings.whoami_ms = 0;
+          timings.tail_ms = Date.now() - tCombined;
+        } catch (err) {
+          whoami = intakeStepErrorEnvelope(
+            'mcp-op intake whoami+tail',
+            'whoami',
+            'bots.bus.whoami',
+            err,
+          );
+          timings.whoami_ms = Date.now() - t0;
+        }
+      } else {
+        phaseLog('intake: whoami (skip inbox, legacy split tail) …');
+        try {
+          whoami = await executeIntakeWhoamiWithRegistryRetry(
+            () => platformIntakeWhoamiBatch(pid),
+            httpOpts,
+          );
+        } catch (err) {
+          whoami = intakeStepErrorEnvelope(
+            'mcp-op intake whoami',
+            'whoami',
+            'bots.bus.whoami',
+            err,
+          );
+        }
+        timings.whoami_ms = Date.now() - t0;
+      }
     } else if (intakeSplitWhoamiInbox()) {
       phaseLog('intake: whoami …');
       try {
@@ -829,7 +863,9 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     }
     const tTail = Date.now();
     let tail;
-    if (intakeBlockedOnRegistry(whoami)) {
+    if (tailPreloaded) {
+      tail = tailPreloaded;
+    } else if (intakeBlockedOnRegistry(whoami)) {
       const warmStep = responseSteps(whoami)[0];
       const delayMs = registryWarmingDelayMs(warmStep, whoami);
       phaseLog(`intake: tail delayed ${delayMs}ms — registry warming`);
@@ -850,7 +886,9 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     if (tailNeedsResume(tail)) {
       tail = await resumeIntakeTailFromPartial(tail, pid, httpOpts);
     }
-    timings.tail_ms = Date.now() - tTail;
+    if (!tailPreloaded) {
+      timings.tail_ms = Date.now() - tTail;
+    }
     const raw = mergeExecuteViews([whoami, inbox, tail].filter(Boolean));
     const mergedForOk = mergeExecuteViews(
       fallback ? [whoami, fallback, tail] : [whoami, inbox, tail].filter(Boolean),

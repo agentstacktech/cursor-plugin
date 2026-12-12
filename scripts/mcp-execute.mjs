@@ -27,6 +27,7 @@ import {
 } from '../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs';
 import { ensureDirectExecutionIntent } from '../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
 import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
+import { normalizeSingleExecuteEnvelope } from './lib/mcpNormalizeWire.mjs';
 import { normalizeStepParams } from './lib/mcpOpParams.mjs';
 import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
 
@@ -595,9 +596,10 @@ async function main() {
       `[mcp-execute] POST ${baseUrl.replace(/\/$/, '')}/mcp action=${probeAction || '(batch)'} timeoutMs=${httpTimeoutMs}`,
     );
   }
-  const out = await postAgentstackExecute(baseUrl, authHeaders, anchored, {
+  let out = await postAgentstackExecute(baseUrl, authHeaders, anchored, {
     timeoutMs: httpTimeoutMs,
   });
+  out = normalizeSingleExecuteEnvelope(out);
   const steps = out?.data?.steps ?? out?.steps;
   if (Array.isArray(steps)) {
     for (const step of steps) {

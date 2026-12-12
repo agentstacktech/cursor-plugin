@@ -9,7 +9,11 @@ import {
 import {
   compactPlanGetParams,
   compactWorkNextParams,
+  workNextWithEligibilityParams,
   workNextWithOrphanExpandParams,
+  wgClaimBatch,
+  wgPlanPatchBatch,
+  wgCleanupApplyBatch,
 } from './lib/mcpWgPresets.mjs';
 import {
   buildOperatorCompleteOps,
@@ -19,10 +23,29 @@ import {
 } from './lib/mcpWorkGraphCli.mjs';
 
 assert.equal(wgLoopSteps(1).length, 2);
+const claimBatch = wgClaimBatch(1, { node_ids: ['n1'], agent_id: 'a1' });
+assert.equal(claimBatch.steps.length, 2);
+assert.equal(claimBatch.steps[1].action, 'agents.plan_claim');
+assert.equal(claimBatch.steps[1].params.if_match_revision, undefined);
+const patchBatch = wgPlanPatchBatch(1, { ops: [{ op: 'noop' }] });
+assert.equal(patchBatch.steps[1].action, 'agents.plan_patch');
+assert.equal(patchBatch.steps[1].params.if_match_revision, undefined);
+const cleanupDry = wgCleanupApplyBatch(1, { dry_run: true });
+assert.equal(cleanupDry.steps.length, 1);
+const cleanupApply = wgCleanupApplyBatch(1, { dry_run: false });
+assert.equal(cleanupApply.steps.length, 2);
+assert.equal(cleanupApply.steps[1].action, 'agents.plan_cleanup_apply');
 assert.equal(wgLoopSteps(1)[0].action, 'agents.plan_get');
 assert.equal(wgLoopSteps(1)[1].action, 'agents.work_next');
 assert.deepEqual(wgLoopSteps(1)[1].dependsOn, ['plan']);
 assert.equal(compactWorkNextParams(1).rank_only, true);
+const fullViaPreset = workNextWithEligibilityParams(1, {
+  detail: 'full',
+  include_execution_eligibility: true,
+});
+assert.equal(fullViaPreset.rank_only, undefined);
+assert.equal(fullViaPreset.detail, 'full');
+assert.equal(fullViaPreset.include_execution_eligibility, true);
 
 assert.deepEqual(parseNodeIdsParam({ node_ids: 'a,b' }), ['a', 'b']);
 assert.deepEqual(parseNodeIdsParam({ node_ids: 'solo' }), ['solo']);

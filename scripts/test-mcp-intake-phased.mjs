@@ -19,6 +19,7 @@ import {
   busNotifyTimeoutMs,
   timeoutMsForAction,
 } from './lib/mcpOpTimeout.mjs';
+import { buildIntakeArtifactFields } from './lib/mcpIntakeArtifact.mjs';
 
 test('intake total deadline covers sequential step budget', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
@@ -189,6 +190,94 @@ test('mergeExecuteViews marks partial when any step errors', () => {
   assert.equal(merged.ok, false);
   assert.equal(merged.partial_success, true);
   assert.equal(merged.steps.length, 2);
+});
+
+test('buildIntakeArtifactFields reads hoisted backlog counters when step body empty', () => {
+  const view = {
+    ok: true,
+    orphan_count: 3,
+    orphan_ingestable_count: 3,
+    open_count: 50,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: { data: null },
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.orphan_backlog.orphan_count, 3);
+  assert.equal(fields.orphan_backlog.orphan_count_source, 'backlog_summary');
+  assert.equal(fields.merged_actionable.prefer, 'orphan_ingest');
+});
+
+test('buildIntakeArtifactFields reads hoisted backlog on execute envelope root', () => {
+  const fields = buildIntakeArtifactFields(
+    {
+      ok: true,
+      orphan_count: 2,
+      open_count: 188,
+      steps: [
+        {
+          id: 'reports',
+          action: 'diagnostics.reports.backlog_summary',
+          status: 'success',
+          result: null,
+        },
+      ],
+    },
+    1,
+  );
+  assert.equal(fields.orphan_backlog.orphan_count, 2);
+  assert.equal(fields.orphan_backlog.orphan_count_source, 'backlog_summary');
+});
+
+test('buildIntakeArtifactFields finds backlog on batch mirror step when reports result null', () => {
+  const view = {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: null,
+      },
+      {
+        id: 'plan',
+        action: 'agents.plan_get',
+        status: 'success',
+        result: {
+          data: {
+            orphan_count: 2,
+            orphan_reports: [{ report_id: 'rpt_abc' }, { report_id: 'rpt_def' }],
+          },
+        },
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.orphan_backlog.orphan_count, 2);
+  assert.deepEqual(fields.merged_actionable.report_ids, ['rpt_abc', 'rpt_def']);
+});
+
+test('buildIntakeArtifactFields marks missing backlog metrics without false zero', () => {
+  const view = {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: {},
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.orphan_backlog.orphan_count, null);
+  assert.equal(fields.orphan_backlog.orphan_count_source, 'missing');
+  assert.equal(fields.merged_actionable.prefer, 'backlog_summary_refresh');
 });
 
 test('intakeCollectionOk passes tail-reports-only when backlog step succeeds', () => {

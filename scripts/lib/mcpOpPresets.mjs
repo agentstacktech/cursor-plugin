@@ -78,13 +78,25 @@ export function platformIntakeTailBatch(pid = 1) {
       {
         id: 'reports',
         action: 'diagnostics.reports.backlog_summary',
-        params: { project_id: pid },
+        params: { project_id: pid, force_refresh: false },
       },
       {
         id: 'wg',
         action: 'agents.work_next',
         params: compactWorkNextParams(pid),
       },
+    ],
+  };
+}
+
+/** Skip-inbox fast path: whoami + tail in one HTTP (WG batch stamp + one RTT). */
+export function platformIntakeWhoamiTailBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake whoami+tail'),
+    steps: [
+      { id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } },
+      ...platformIntakeTailBatch(pid).steps,
     ],
   };
 }

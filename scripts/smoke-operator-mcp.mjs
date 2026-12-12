@@ -2,6 +2,9 @@
 /**
  * Post-deploy operator MCP smoke — profile → wg-revision → wg-loop (compact).
  * Gene: repo.plugins.operator_mcp_cli.gen1
+ *
+ * API-only backend role: never pass options.async=true on system.ping (or any step)
+ * — returns mcp_async_worker_unavailable; smoke uses sync mcp-op only.
  */
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';

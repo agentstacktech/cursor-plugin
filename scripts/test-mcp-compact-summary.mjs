@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
+import {
+  compactExecuteSummary,
+  stepResultData,
+} from './lib/mcpCompactSummary.mjs';
 
 test('compactExecuteSummary shrinks work_next step', () => {
   const raw = {
@@ -87,6 +90,55 @@ test('collapsed plan_patch is not mistaken for work_next', () => {
   assert.equal(c.summary.revision, 1677);
   assert.equal(c.summary.applied, true);
   assert.equal(c.summary.state, undefined);
+});
+
+test('stepResultData merges hoisted backlog fields when step result is null', () => {
+  const data = stepResultData({
+    action: 'diagnostics.reports.backlog_summary',
+    status: 'success',
+    result: null,
+    orphan_count: 2,
+    open_count: 186,
+  });
+  assert.equal(data.orphan_count, 2);
+  assert.equal(data.open_count, 186);
+});
+
+test('graph_health compact surfaces ingest and byte pressure', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        health_ok: false,
+        finding_count: 3,
+        scan_profile: 'graph_health',
+        cleanup_preview: { archivable_leaf_total_count: 59 },
+        graph_limits: { ingest_ready: false, bytes_estimate: 478038, byte_pressure: true },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.graph_health');
+  assert.equal(c.summary.ingest_ready, false);
+  assert.equal(c.summary.bytes_estimate, 478038);
+  assert.equal(c.summary.archivable_leaf_total_count, 59);
+});
+
+test('compactExecuteSummary reads backlog from hoisted root counters', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: null,
+      orphan_count: 4,
+      open_count: 52,
+      link_rate: 0.92,
+    },
+    { full: false },
+  );
+  assert.equal(c.collapsed, true);
+  assert.equal(c.summary.kind, 'diagnostics.backlog');
+  assert.equal(c.summary.orphan_count, 4);
+  assert.equal(c.summary.open_count, 52);
 });
 
 test('collapsed mcp_error server_busy surfaces retry_hint', () => {
