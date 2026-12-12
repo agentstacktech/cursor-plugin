@@ -218,6 +218,13 @@ export function buildIntakeArtifactFields(view, projectId) {
 
 /** True when intake wire omitted backlog counts (compact batch before server hoists ship). */
 export function intakeBacklogMetricsMissing(view) {
+  const steps = responseSteps(view);
+  const reportsStep = steps.find(
+    (s) => s?.action === 'diagnostics.reports.backlog_summary',
+  );
+  if (reportsStep && pickHoistedBacklogFields(reportsStep).orphan_count !== undefined) {
+    return false;
+  }
   const b = backlogFromView(view);
   if (b.orphan_count_source === 'missing') return true;
   // Empty compact shell ({ ok, data: {} }) must not masquerade as zero orphans.

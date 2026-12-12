@@ -918,12 +918,18 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
         !tailPreloaded
       ) {
         phaseLog('intake: backlog metrics missing on wire — repair fetch …');
+        const planRev = planRevisionFromIntakeResponse(viewForArtifact);
         const repair = await executeIntakeTailStep(
           pid,
           {
             id: 'reports',
             action: 'diagnostics.reports.backlog_summary',
-            params: { project_id: pid, force_refresh: true, limit: 200 },
+            params: {
+              project_id: pid,
+              force_refresh: false,
+              limit: 50,
+              ...(planRev > 0 ? { plan_revision: planRev } : {}),
+            },
           },
           httpOpts,
         );
