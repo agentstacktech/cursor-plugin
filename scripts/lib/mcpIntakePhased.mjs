@@ -30,6 +30,13 @@ function intakeWgUsesHeavyBudget() {
   const v = String(process.env.AGENTSTACK_MCP_INTAKE_WG_HEAVY || '').trim().toLowerCase();
   return v === '1' || v === 'true' || v === 'yes';
 }
+
+function intakeBacklogRepairEnabled() {
+  const v = String(process.env.AGENTSTACK_MCP_INTAKE_BACKLOG_REPAIR || '1')
+    .trim()
+    .toLowerCase();
+  return v !== '0' && v !== 'false' && v !== 'no';
+}
 import {
   revisionOnlyPlanGetParams,
   compactWorkNextParams,
@@ -38,7 +45,11 @@ import {
   firstFailedStepIndex,
   stepsFromFailedEnvelope,
 } from './mcpBatchResume.mjs';
-import { buildIntakeArtifactFields } from './mcpIntakeArtifact.mjs';
+import {
+  buildIntakeArtifactFields,
+  intakeBacklogMetricsMissing,
+  patchIntakeViewWithBacklogRepair,
+} from './mcpIntakeArtifact.mjs';
 import { emitOpProgress } from './mcpOpProgress.mjs';
 
 const INTAKE_LOCK = join(tmpdir(), 'agentstack-mcp-intake.lock');
@@ -900,7 +911,24 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
       tailReportsOnly,
     });
     if (writeArtifact && out) {
-      const viewForArtifact = fallback ? mergeExecuteViews([whoami, fallback, tail]) : raw;
+      let viewForArtifact = fallback ? mergeExecuteViews([whoami, fallback, tail]) : raw;
+      if (
+        intakeBacklogRepairEnabled() &&
+        intakeBacklogMetricsMissing(viewForArtifact) &&
+        !tailPreloaded
+      ) {
+        phaseLog('intake: backlog metrics missing on wire — repair fetch …');
+        const repair = await executeIntakeTailStep(
+          pid,
+          {
+            id: 'reports',
+            action: 'diagnostics.reports.backlog_summary',
+            params: { project_id: pid, force_refresh: true, limit: 200 },
+          },
+          httpOpts,
+        );
+        viewForArtifact = patchIntakeViewWithBacklogRepair(viewForArtifact, repair);
+      }
       const artifactExtra = buildIntakeArtifactFields(viewForArtifact, pid);
       const payload = {
         polled_at: new Date().toISOString(),

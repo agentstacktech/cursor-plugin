@@ -19,7 +19,10 @@ import {
   busNotifyTimeoutMs,
   timeoutMsForAction,
 } from './lib/mcpOpTimeout.mjs';
-import { buildIntakeArtifactFields } from './lib/mcpIntakeArtifact.mjs';
+import {
+  buildIntakeArtifactFields,
+  patchIntakeViewWithBacklogRepair,
+} from './lib/mcpIntakeArtifact.mjs';
 
 test('intake total deadline covers sequential step budget', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;
@@ -234,6 +237,26 @@ test('buildIntakeArtifactFields reads hoisted backlog on execute envelope root',
   assert.equal(fields.orphan_backlog.orphan_count_source, 'backlog_summary');
 });
 
+test('buildIntakeArtifactFields reads backlog hoists on reports step root when result null', () => {
+  const view = {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: null,
+        orphan_count: 0,
+        open_count: 42,
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.orphan_backlog.orphan_count, 0);
+  assert.equal(fields.orphan_backlog.orphan_count_source, 'backlog_summary');
+  assert.equal(fields.merged_actionable.prefer, 'work_next');
+});
+
 test('buildIntakeArtifactFields finds backlog on batch mirror step when reports result null', () => {
   const view = {
     ok: true,
@@ -260,6 +283,38 @@ test('buildIntakeArtifactFields finds backlog on batch mirror step when reports 
   const fields = buildIntakeArtifactFields(view, 1);
   assert.equal(fields.orphan_backlog.orphan_count, 2);
   assert.deepEqual(fields.merged_actionable.report_ids, ['rpt_abc', 'rpt_def']);
+});
+
+test('patchIntakeViewWithBacklogRepair merges collapsed repair summary into reports step', () => {
+  const view = {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: null,
+      },
+    ],
+  };
+  const repair = {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: null,
+        orphan_count: 0,
+        open_count: 169,
+      },
+    ],
+  };
+  const patched = patchIntakeViewWithBacklogRepair(view, repair);
+  const fields = buildIntakeArtifactFields(patched, 1);
+  assert.equal(fields.orphan_backlog.orphan_count, 0);
+  assert.equal(fields.orphan_backlog.orphan_count_source, 'backlog_summary');
+  assert.equal(fields.merged_actionable.prefer, 'work_next');
 });
 
 test('buildIntakeArtifactFields marks missing backlog metrics without false zero', () => {

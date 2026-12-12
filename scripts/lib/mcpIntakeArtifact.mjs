@@ -2,7 +2,7 @@
  * VPS bus_intake_latest.json merged_actionable parity.
  * @see deploy/vps/scripts/_bus_intake_batch.py assemble_bus_intake_snapshot
  */
-import { stepResultData } from './mcpCompactSummary.mjs';
+import { compactExecuteSummary, stepResultData } from './mcpCompactSummary.mjs';
 import { pickHoistedBacklogFields } from './mcpWireHoistKeys.mjs';
 import {
   planRevisionFromIntakeResponse,
@@ -206,4 +206,65 @@ export function buildIntakeArtifactFields(view, projectId) {
     },
     pending_inbox: pending,
   };
+}
+
+/** True when intake wire omitted backlog counts (compact batch before server hoists ship). */
+export function intakeBacklogMetricsMissing(view) {
+  return backlogFromView(view).orphan_count_source === 'missing';
+}
+
+/** Pull metrics from a repair execute (step body, hoists, or collapsed summary). */
+export function extractBacklogMetricsFromExecute(view) {
+  const steps = responseSteps(view);
+  const step = steps.find((s) => s?.action === 'diagnostics.reports.backlog_summary');
+  if (!step) return null;
+  const data = stepResultData(step);
+  if (data && data.orphan_count !== undefined && data.orphan_count !== null) {
+    return data;
+  }
+  const hoisted = pickHoistedBacklogFields(view, step);
+  if (hoisted.orphan_count !== undefined) {
+    return { ...hoisted, orphan_reports: data?.orphan_reports ?? [] };
+  }
+  const compact = compactExecuteSummary(view);
+  if (compact?.summary?.kind === 'diagnostics.backlog') {
+    return compact.summary;
+  }
+  const stepRow = Array.isArray(compact?.steps)
+    ? compact.steps.find((s) => s?.summary?.orphan_count !== undefined)
+    : null;
+  if (stepRow?.summary) return stepRow.summary;
+  return null;
+}
+
+/** Merge repair metrics onto the reports step in a merged intake view. */
+export function patchIntakeViewWithBacklogRepair(view, repairView) {
+  const metrics = extractBacklogMetricsFromExecute(repairView);
+  if (metrics == null || metrics.orphan_count === undefined) return view;
+  const steps = responseSteps(view);
+  if (!steps.length) return view;
+  const nextSteps = steps.map((s) => {
+    const isReports =
+      s?.id === 'reports' || s?.action === 'diagnostics.reports.backlog_summary';
+    if (!isReports) return s;
+    const hoists = pickHoistedBacklogFields(metrics);
+    const baseResult =
+      s.result && typeof s.result === 'object' && Object.keys(s.result).length > 0
+        ? s.result
+        : { ok: true };
+    return {
+      ...s,
+      ...hoists,
+      intake_backlog_repair: true,
+      result: {
+        ...baseResult,
+        data: { ...(baseResult.data && typeof baseResult.data === 'object' ? baseResult.data : {}), ...metrics },
+      },
+    };
+  });
+  if (Array.isArray(view?.steps)) return { ...view, steps: nextSteps };
+  if (Array.isArray(view?.data?.steps)) {
+    return { ...view, data: { ...view.data, steps: nextSteps } };
+  }
+  return { ...view, steps: nextSteps };
 }

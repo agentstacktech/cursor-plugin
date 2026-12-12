@@ -54,6 +54,33 @@ export function workNextTimeoutHint(detail = 'compact') {
   return String(detail || 'compact').toLowerCase() === 'full' ? 'heavy' : 'default';
 }
 
+/** Shell block_until_ms hint for agents (full eligibility on large pid=1 graphs ~50s+). */
+export function wgFullEligibilityBlockUntilMs() {
+  return 480_000;
+}
+
+/** Compact poll + optional full eligibility ladder (claim prep). */
+export function wgClaimLadderSteps(pid, overrides = {}) {
+  return [
+    { id: 'wn_compact', action: 'agents.work_next', params: compactWorkNextParams(pid, overrides) },
+    {
+      id: 'wn_full',
+      action: 'agents.work_next',
+      params: workNextWithEligibilityParams(pid, overrides),
+    },
+  ];
+}
+
+/** Batch execute options — heavy full eligibility off sync cap (B10 / MCP_BATCH_CONTEXT CL-08). */
+export function wgFullEligibilityExecuteOptions(overrides = {}) {
+  return { async: true, stopOnError: true, goal: 'wg-full-eligibility-async', ...overrides };
+}
+
+/** Params + hint for async full poll (pair with wgFullEligibilityExecuteOptions on execute). */
+export function workNextFullEligibilityAsync(pid, overrides = {}) {
+  return workNextWithEligibilityParams(pid, overrides);
+}
+
 /** Orphan panel on demand — not on every intake/wg-loop (backlog_summary covers counts). */
 export function workNextWithOrphanExpandParams(pid, overrides = {}) {
   return {
