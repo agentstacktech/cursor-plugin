@@ -29,6 +29,7 @@ import {
   singleActionBatch,
 } from './lib/mcpOpBatch.mjs';
 import { pollMcpJobUntilTerminal } from './lib/mcpJobWait.mjs';
+import { executeRawFailedWithPlanRevisionConflict } from './lib/mcpWgCasRetry.mjs';
 import {
   safeCycleBatch,
   tenantCycleParamsFromTail,
@@ -433,7 +434,22 @@ async function main() {
         process.exit(2);
       }
       batch = resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-patch');
-      break;
+      let patchResult = await runSingleBatch(batch, { full });
+      if (
+        patchResult.compact?.ok === false &&
+        executeRawFailedWithPlanRevisionConflict(patchResult.raw)
+      ) {
+        phaseLog('wg-patch: plan_revision_conflict — retry once with fresh revision prefetch');
+        const retryParams = await planPatchParamsFromTail(projectId, tail);
+        const retryBatch = resolvePlanPatchBatch(
+          projectId,
+          retryParams,
+          'mcp-op wg-patch cas-retry',
+        );
+        patchResult = await runSingleBatch(retryBatch, { full });
+      }
+      emitOpResult(patchResult.compact);
+      return;
     }
     case 'wg-body': {
       const bodyParams = paramsFromTail(projectId, tail);

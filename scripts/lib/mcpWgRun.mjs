@@ -26,47 +26,7 @@ function defaultClaimAgentIdFromList(data) {
   return id ? String(id) : undefined;
 }
 
-/** @param {number} projectId */
-async function prefetchDefaultClaimAgentId(projectId) {
-  try {
-    const wnRaw = await executeBatch(
-      {
-        context: { project_id: projectId },
-        options: { stopOnError: false, goal: 'mcp-op wg-claim work_next agent_id' },
-        steps: [
-          {
-            id: 'wn',
-            action: 'agents.work_next',
-            params: {
-              project_id: projectId,
-              detail: 'full',
-              include_execution_eligibility: true,
-            },
-          },
-        ],
-      },
-      { timeoutMs: timeoutMsForAction('agents.work_next') },
-    );
-    for (const step of responseSteps(wnRaw)) {
-      if (step?.action !== 'agents.work_next' || step?.status !== 'success') continue;
-      const data = stepResultData(step);
-      const aid = data?.next_action?.params?.agent_id;
-      if (aid !== undefined && aid !== null && String(aid).trim()) {
-        return String(aid).trim();
-      }
-      const candidates = data?.work_candidates;
-      if (Array.isArray(candidates)) {
-        for (const row of candidates) {
-          const fromClaim = row?.claim_params?.params?.agent_id;
-          if (fromClaim !== undefined && fromClaim !== null && String(fromClaim).trim()) {
-            return String(fromClaim).trim();
-          }
-        }
-      }
-    }
-  } catch {
-    /* fall through to agents.list */
-  }
+async function prefetchClaimAgentIdFromList(projectId) {
   const raw = await executeBatch(
     {
       context: { project_id: projectId },
@@ -81,13 +41,77 @@ async function prefetchDefaultClaimAgentId(projectId) {
     },
     { timeoutMs: timeoutMsForAction('agents.list') },
   );
-  const steps = responseSteps(raw);
-  for (const step of steps) {
+  for (const step of responseSteps(raw)) {
     if (step?.action !== 'agents.list' || step?.status !== 'success') continue;
     const id = defaultClaimAgentIdFromList(stepResultData(step));
     if (id) return id;
   }
   return undefined;
+}
+
+async function prefetchClaimAgentIdFromWorkNext(projectId) {
+  const wnRaw = await executeBatch(
+    {
+      context: { project_id: projectId },
+      options: { stopOnError: false, goal: 'mcp-op wg-claim work_next agent_id' },
+      steps: [
+        {
+          id: 'wn',
+          action: 'agents.work_next',
+          params: {
+            project_id: projectId,
+            detail: 'full',
+            include_execution_eligibility: true,
+          },
+        },
+      ],
+    },
+    { timeoutMs: timeoutMsForAction('agents.work_next') },
+  );
+  for (const step of responseSteps(wnRaw)) {
+    if (step?.action !== 'agents.work_next' || step?.status !== 'success') continue;
+    const data = stepResultData(step);
+    const aid = data?.next_action?.params?.agent_id;
+    if (aid !== undefined && aid !== null && String(aid).trim()) {
+      return String(aid).trim();
+    }
+    const candidates = data?.work_candidates;
+    if (Array.isArray(candidates)) {
+      for (const row of candidates) {
+        const fromClaim = row?.claim_params?.params?.agent_id;
+        if (fromClaim !== undefined && fromClaim !== null && String(fromClaim).trim()) {
+          return String(fromClaim).trim();
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/** @param {number} projectId */
+async function prefetchDefaultClaimAgentId(projectId) {
+  const workNextFirst =
+    String(process.env.AGENTSTACK_MCP_CLAIM_PREFETCH_WORK_NEXT_FIRST || '').trim() === '1';
+  if (workNextFirst) {
+    try {
+      const fromWn = await prefetchClaimAgentIdFromWorkNext(projectId);
+      if (fromWn) return fromWn;
+    } catch {
+      /* fall through */
+    }
+  }
+  try {
+    const fromList = await prefetchClaimAgentIdFromList(projectId);
+    if (fromList) return fromList;
+  } catch {
+    /* fall through */
+  }
+  if (workNextFirst) return undefined;
+  try {
+    return await prefetchClaimAgentIdFromWorkNext(projectId);
+  } catch {
+    return undefined;
+  }
 }
 
 function throwRevisionPrefetchError(revRaw) {
@@ -155,7 +179,11 @@ export async function ensureClaimAgentId(projectId, params, label) {
       const ensureRaw = await executeBatch(
         {
           context: { project_id: projectId },
-          options: { stopOnError: true, goal: 'mcp-op wg-claim ensure_agent' },
+          options: {
+            stopOnError: true,
+            goal: 'mcp-op wg-claim ensure_agent',
+            execution_intent: 'direct',
+          },
           steps: [
             {
               id: 'ensure',
