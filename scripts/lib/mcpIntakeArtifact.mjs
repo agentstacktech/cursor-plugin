@@ -113,9 +113,9 @@ function backlogFromView(view) {
     orphanCountFinal = wnOrphans;
   }
   const countSource =
-    orphanCountKnown || (payload?.open_count !== undefined && top.length > 0)
+    orphanCountKnown || payload?.open_count !== undefined
       ? 'backlog_summary'
-      : Object.keys(payload).length > 0
+      : Object.keys(payload).length > 0 && (payload?.open_count !== undefined || top.length > 0)
         ? 'backlog_summary_partial'
         : 'missing';
   return {
@@ -210,7 +210,13 @@ export function buildIntakeArtifactFields(view, projectId) {
 
 /** True when intake wire omitted backlog counts (compact batch before server hoists ship). */
 export function intakeBacklogMetricsMissing(view) {
-  return backlogFromView(view).orphan_count_source === 'missing';
+  const b = backlogFromView(view);
+  if (b.orphan_count_source === 'missing') return true;
+  // Empty compact shell ({ ok, data: {} }) must not masquerade as zero orphans.
+  if (b.orphan_count === null && (b.open_count === undefined || b.open_count === null)) {
+    return true;
+  }
+  return false;
 }
 
 /** Pull metrics from a repair execute (step body, hoists, or collapsed summary). */

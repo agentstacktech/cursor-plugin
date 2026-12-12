@@ -21,6 +21,7 @@ import {
 } from './lib/mcpOpTimeout.mjs';
 import {
   buildIntakeArtifactFields,
+  intakeBacklogMetricsMissing,
   patchIntakeViewWithBacklogRepair,
 } from './lib/mcpIntakeArtifact.mjs';
 
@@ -333,6 +334,22 @@ test('buildIntakeArtifactFields marks missing backlog metrics without false zero
   assert.equal(fields.orphan_backlog.orphan_count, null);
   assert.equal(fields.orphan_backlog.orphan_count_source, 'missing');
   assert.equal(fields.merged_actionable.prefer, 'backlog_summary_refresh');
+});
+
+test('intakeBacklogMetricsMissing treats empty compact shell as missing', () => {
+  const view = {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: { ok: true, data: {}, envelope: 'compact' },
+      },
+    ],
+  };
+  assert.equal(buildIntakeArtifactFields(view, 1).orphan_backlog.orphan_count, null);
+  assert.equal(intakeBacklogMetricsMissing(view), true);
 });
 
 test('intakeCollectionOk passes tail-reports-only when backlog step succeeds', () => {
