@@ -12,6 +12,7 @@ export function coalesceDuplicatePlanGetInBatch(batch) {
 
   const keepIndex = new Map();
   const dropIndices = new Set();
+  const idMap = new Map();
 
   for (let i = 0; i < steps.length; i += 1) {
     const step = steps[i];
@@ -20,17 +21,28 @@ export function coalesceDuplicatePlanGetInBatch(batch) {
     if (!fp) continue;
     const prev = keepIndex.get(fp);
     if (prev !== undefined) {
-      dropIndices.add(prev);
+      dropIndices.add(i);
+      if (step.id && steps[prev]?.id) idMap.set(String(step.id), String(steps[prev].id));
+      continue;
     }
     keepIndex.set(fp, i);
   }
 
-  if (dropIndices.size === 0) return { batch, dropped: 0 };
+  if (dropIndices.size === 0) return { batch, dropped: 0, idMap };
 
-  const nextSteps = steps.filter((_, i) => !dropIndices.has(i));
+  const nextSteps = steps
+    .filter((_, i) => !dropIndices.has(i))
+    .map((step) => {
+      if (!Array.isArray(step.dependsOn) || !step.dependsOn.length) return step;
+      return {
+        ...step,
+        dependsOn: step.dependsOn.map((id) => idMap.get(String(id)) || id),
+      };
+    });
   return {
     batch: { ...batch, steps: nextSteps },
     dropped: dropIndices.size,
+    idMap,
   };
 }
 
@@ -44,6 +56,7 @@ function planGetFingerprint(params) {
     home: p.home ?? 'project',
     env_uuid: p.env_uuid ?? p.generation_env_uuid ?? '',
     node_id: p.node_id ?? '',
+    page_id: p.page_id ?? '',
     limit: p.limit ?? '',
     projection: p.projection ?? '',
     public_summary: p.public_summary ?? false,

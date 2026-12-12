@@ -59,6 +59,11 @@ import {
   planClaimParamsFromTail,
   planPatchParamsFromTail,
   planOperatorCloseParamsFromTail,
+  planOperatorCloseManyParamsFromTail,
+  chunkNodeIdsForOperatorClose,
+  buildOperatorCloseOpsForIds,
+  parseNodeIdsParam,
+  PLAN_PATCH_MAX_OPS,
 } from './lib/mcpWorkGraphCli.mjs';
 import {
   wgSetStatusParamsFromTail,
@@ -79,6 +84,7 @@ import {
   wgCleanupApplyBatch,
   wgClaimBatch,
   wgPlanPatchBatch,
+  wgPlanPatchOpsChunksBatch,
 } from './lib/mcpWgPresets.mjs';
 
 /** Coalesced plan_get+plan_patch unless caller pins if_match_revision (replay scripts). */
@@ -108,7 +114,8 @@ Commands:
   wg-patch|patch      plan_patch (--ops-file | --ops JSON + if_match_revision)
   wg-set-status       bulk status (status=pending node_ids=a,b or --ids-file)
   wg-unblock          all status=blocked → pending (+ gate_evidence=)
-  wg-operator-close   operator_complete ops (node_id= evidence= [from_status=])
+  wg-operator-close       operator_complete (node_id= evidence= [from_status=] [heal_stuck=true])
+  wg-operator-close-many  same ops for many leaves (node_ids=a,b evidence= [from_status=ready])
   report-resolve      diagnostics.report_update (report_id= summary=)
   report-resolve-many report_ids= or --report-ids-file + summary= (sequential HTTP)
   wg-body             plan_get detail=body node_id=… max_depth=0
@@ -347,6 +354,36 @@ async function main() {
         throw err;
       }
       batch = resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close');
+      break;
+    }
+    case 'wg-operator-close-many': {
+      let closeParams;
+      try {
+        closeParams = await planOperatorCloseManyParamsFromTail(projectId, tail);
+      } catch (err) {
+        if (err?.code === 'EARGS') {
+          console.error(
+            'wg-operator-close-many requires node_ids=a,b,… evidence=<gate note> [from_status=ready]',
+          );
+          process.exit(2);
+        }
+        throw err;
+      }
+      const { ops, ...rest } = closeParams;
+      if (Array.isArray(ops) && ops.length <= PLAN_PATCH_MAX_OPS) {
+        batch = resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close-many');
+      } else {
+        const ids = parseNodeIdsParam(rest);
+        const evidence =
+          rest.evidence ?? rest.completion_note ?? rest.gate_evidence ?? '';
+        const fromStatus = rest.from_status ?? rest.status ?? 'ready';
+        const chunks = chunkNodeIdsForOperatorClose(ids).map((idChunk) =>
+          buildOperatorCloseOpsForIds(idChunk, evidence, { fromStatus }),
+        );
+        batch = wgPlanPatchOpsChunksBatch(projectId, chunks, {
+          goal: 'mcp-op wg-operator-close-many',
+        });
+      }
       break;
     }
     case 'wg-set-status': {

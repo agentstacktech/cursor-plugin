@@ -128,12 +128,73 @@ export async function planOperatorCloseParamsFromTail(projectId, tail, { prefetc
     }
   }
   fromStatus = fromStatus ?? 'ready';
+  const healStuck =
+    params.heal_stuck === true ||
+    params.heal_stuck === 'true' ||
+    params.heal_stuck === '1' ||
+    params.heal_verify === true ||
+    params.heal_verify === 'true';
   const terminal = ['completed', 'cancelled'].includes(String(fromStatus).toLowerCase());
-  const ops = terminal
+  let ops = terminal
     ? buildOperatorGatesOnlyOps(nodeId, evidence)
     : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
+  if (healStuck && !terminal) {
+    ops = [...buildOperatorStuckVerifyHealOps(nodeId, { toStatus: fromStatus }), ...ops];
+  }
   return {
     ...params,
     ops,
   };
+}
+
+/** Mirror agents.plan_patch _PLAN_PATCH_MAX_OPS (ready→completed ≈5 ops per node). */
+export const PLAN_PATCH_MAX_OPS = 50;
+const OPS_PER_OPERATOR_CLOSE_READY = 5;
+
+export function chunkNodeIdsForOperatorClose(ids, maxOps = PLAN_PATCH_MAX_OPS - 2) {
+  const per = Math.max(1, Math.floor(maxOps / OPS_PER_OPERATOR_CLOSE_READY));
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += per) {
+    chunks.push(ids.slice(i, i + per));
+  }
+  return chunks;
+}
+
+/** Clear verify/planning gates that block operator_complete (e.g. relaunch-messenger). */
+export function buildOperatorStuckVerifyHealOps(nodeId, { toStatus = 'ready' } = {}) {
+  const nid = String(nodeId || '').trim();
+  if (!nid) throw new Error('node_id required');
+  const ops = [
+    { op: 'set', id: nid, planning_state: 'none' },
+    { op: 'set', id: nid, decomposition_status: 'not_needed' },
+  ];
+  if (toStatus) {
+    ops.push({ op: 'set', id: nid, status: String(toStatus) });
+  }
+  return ops;
+}
+
+export function buildOperatorCloseOpsForIds(ids, evidence, { fromStatus = 'ready' } = {}) {
+  const terminal = ['completed', 'cancelled'].includes(String(fromStatus).toLowerCase());
+  const ops = [];
+  for (const nodeId of ids) {
+    const chunk = terminal
+      ? buildOperatorGatesOnlyOps(nodeId, evidence)
+      : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
+    ops.push(...chunk);
+  }
+  return ops;
+}
+
+/** Coalesce many operator completes into one plan_patch when ops ≤ limit. */
+export async function planOperatorCloseManyParamsFromTail(projectId, tail) {
+  const params = paramsFromTail(projectId, tail);
+  const ids = parseNodeIdsParam(params);
+  const evidence = params.evidence ?? params.completion_note ?? params.gate_evidence;
+  if (!ids?.length || !evidence) {
+    throw Object.assign(new Error('node_ids= (comma list) and evidence= required'), { code: 'EARGS' });
+  }
+  const fromStatus = params.from_status ?? params.status ?? 'ready';
+  const ops = buildOperatorCloseOpsForIds(ids, evidence, { fromStatus });
+  return { ...params, ops };
 }

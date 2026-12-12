@@ -162,6 +162,31 @@ export function wgPlanPatchBatch(pid, patchParams, opts = {}) {
   };
 }
 
+/** One plan_get then chained plan_patch steps (batch CAS revision carry). */
+export function wgPlanPatchOpsChunksBatch(pid, opsChunks, opts = {}) {
+  const steps = [
+    {
+      id: 'revision',
+      action: 'agents.plan_get',
+      params: revisionOnlyPlanGetParams(pid),
+    },
+  ];
+  opsChunks.forEach((ops, i) => {
+    const dep = i === 0 ? 'revision' : `patch-${i - 1}`;
+    steps.push({
+      id: `patch-${i}`,
+      action: 'agents.plan_patch',
+      params: { project_id: pid, ops },
+      dependsOn: [dep],
+    });
+  });
+  return {
+    context: { project_id: pid },
+    options: { stopOnError: true, goal: opts.goal || 'mcp-op wg-patch-chunks' },
+    steps,
+  };
+}
+
 /**
  * plan_get (compact) → work_next (compact) — correct prefetch order, separate timeouts.
  * @param {number} pid

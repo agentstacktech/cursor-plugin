@@ -30,6 +30,7 @@ import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
 import { normalizeSingleExecuteEnvelope } from './lib/mcpNormalizeWire.mjs';
 import { normalizeStepParams } from './lib/mcpOpParams.mjs';
 import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
+import { coalesceDuplicatePlanGetInBatch } from './lib/mcpBatchPlanGetCoalesce.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 const _SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -420,7 +421,14 @@ async function main() {
     batch.context = { project_id: projectId };
   }
   applyBatchTransportOptions(batch, { batchAsync, idempotencyKey, instructionHash });
-  const anchored = ensureDirectExecutionIntent(batch);
+  const { batch: coalescedPlanGet, dropped: planGetDropped } =
+    coalesceDuplicatePlanGetInBatch(batch);
+  if (planGetDropped > 0) {
+    console.error(
+      `[mcp-execute] coalesced ${planGetDropped} duplicate agents.plan_get step(s)`,
+    );
+  }
+  const anchored = ensureDirectExecutionIntent(coalescedPlanGet);
   const ctxPid = Number(anchored?.context?.project_id || projectId || 0);
   const forceScope = process.argv.includes('--force-scope');
   const autoSplit = !process.argv.includes('--no-auto-split');

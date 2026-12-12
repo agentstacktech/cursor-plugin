@@ -242,7 +242,7 @@ export async function prefetchOperatorCloseContext(projectId, nodeId) {
             project_id: projectId,
             node_id: nid,
             max_depth: 0,
-            detail: 'compact',
+            detail: 'cards',
             limit: 1,
           },
         },

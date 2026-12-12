@@ -43,7 +43,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [mcpExecuteSequential.mjs](lib/mcpExecuteSequential.mjs) | One HTTP per step |
 | [mcpOpBatch.mjs](lib/mcpOpBatch.mjs) | runSingle / runSequential / runRead |
 | [mcpCompactSummary.mjs](lib/mcpCompactSummary.mjs) | compact + `retry_hint`; collapsed `plan_patch` vs `work_next` |
-| [mcpWorkGraphCli.mjs](lib/mcpWorkGraphCli.mjs) | ops files; `buildOperatorCompleteOps` → `wg-operator-close` |
+| [mcpWorkGraphCli.mjs](lib/mcpWorkGraphCli.mjs) | ops files; `wg-operator-close` (`heal_stuck=true`) / `wg-operator-close-many` |
 | [mcpWgBulkCli.mjs](lib/mcpWgBulkCli.mjs) | `wg-unblock` · `wg-set-status` (no JSON batch files) |
 | [mcpDiagnosticsCli.mjs](lib/mcpDiagnosticsCli.mjs) | `report-resolve` · `report-resolve-many` |
 | [mcpWgRun.mjs](lib/mcpWgRun.mjs) | CAS prefetch |

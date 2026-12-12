@@ -13,8 +13,26 @@ const batch = {
 const { batch: out, dropped } = coalesceDuplicatePlanGetInBatch(batch);
 assert.equal(dropped, 1);
 assert.equal(out.steps.length, 2);
-assert.equal(out.steps[0].id, 'b');
-assert.equal(out.steps[1].id, 'c');
+assert.equal(out.steps[0].id, 'a');
+assert.equal(out.steps[1].id, 'b');
+
+const linked = coalesceDuplicatePlanGetInBatch({
+  steps: [
+    { id: 'p1', action: 'agents.plan_get', params: { project_id: 1, detail: 'compact' } },
+    { id: 'p2', action: 'agents.plan_get', params: { project_id: 1, detail: 'compact' } },
+    { id: 'next', action: 'agents.work_next', dependsOn: ['p2'], params: { project_id: 1 } },
+  ],
+});
+assert.equal(linked.dropped, 1);
+assert.deepEqual(linked.batch.steps[1].dependsOn, ['p1']);
+
+const pages = coalesceDuplicatePlanGetInBatch({
+  steps: [
+    { id: 'pg1', action: 'agents.plan_get', params: { project_id: 1, page_id: 'a' } },
+    { id: 'pg2', action: 'agents.plan_get', params: { project_id: 1, page_id: 'b' } },
+  ],
+});
+assert.equal(pages.dropped, 0);
 
 const distinct = coalesceDuplicatePlanGetInBatch({
   steps: [
