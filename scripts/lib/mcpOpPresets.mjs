@@ -21,6 +21,21 @@ function intakeOptions(goal) {
   return { stopOnError: true, goal };
 }
 
+/**
+ * Phase 0 backlog bulkhead (P-B2): manifest-only fast path — avoids full audit graph on intake.
+ * @param {number} pid
+ * @param {Record<string, unknown>} [extra]
+ */
+export function intakeBacklogSummaryParams(pid, extra = {}) {
+  return {
+    project_id: pid,
+    force_refresh: false,
+    manifest_only: true,
+    limit: 200,
+    ...extra,
+  };
+}
+
 /** @param {number} pid */
 export function platformIntakeWhoamiBatch(pid = 1) {
   return {
@@ -78,7 +93,7 @@ export function platformIntakeTailBatch(pid = 1) {
       {
         id: 'reports',
         action: 'diagnostics.reports.backlog_summary',
-        params: { project_id: pid, force_refresh: false },
+        params: intakeBacklogSummaryParams(pid),
       },
       {
         id: 'wg',

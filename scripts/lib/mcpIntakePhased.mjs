@@ -19,6 +19,7 @@ import { sleep } from '../../plugins/agentstack/lib/plugin-kernel/mcpTransportPo
 import {
   platformInboxFallbackBatch,
   platformIntakeInboxBatch,
+  intakeBacklogSummaryParams,
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
   platformIntakeWhoamiInboxBatch,
@@ -536,7 +537,7 @@ export async function runTailPhase(pid, httpOpts = {}) {
       {
         id: 'reports',
         action: 'diagnostics.reports.backlog_summary',
-        params: { project_id: pid },
+        params: intakeBacklogSummaryParams(pid),
       },
       httpOpts,
     );
@@ -585,10 +586,9 @@ async function runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts = {}) {
     {
       id: 'reports',
       action: 'diagnostics.reports.backlog_summary',
-      params: {
-        project_id: pid,
+      params: intakeBacklogSummaryParams(pid, {
         ...(planRev > 0 ? { plan_revision: planRev } : {}),
-      },
+      }),
     },
     httpOpts,
   );
@@ -924,12 +924,10 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
           {
             id: 'reports',
             action: 'diagnostics.reports.backlog_summary',
-            params: {
-              project_id: pid,
-              force_refresh: false,
+            params: intakeBacklogSummaryParams(pid, {
               limit: 50,
               ...(planRev > 0 ? { plan_revision: planRev } : {}),
-            },
+            }),
           },
           httpOpts,
         );
