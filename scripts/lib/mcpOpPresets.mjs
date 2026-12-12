@@ -22,7 +22,7 @@ function intakeOptions(goal) {
 }
 
 /**
- * Phase 0 backlog bulkhead (P-B2): manifest-only fast path — avoids full audit graph on intake.
+ * Phase 0 backlog bulkhead: manifest-only walk + NeuroCache (manifest_revision key on server).
  * @param {number} pid
  * @param {Record<string, unknown>} [extra]
  */
