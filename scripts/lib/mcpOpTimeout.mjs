@@ -2,7 +2,10 @@ import {
   MCP_CLIENT_HEAVY_SYNC_TIMEOUT_MS,
   MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS,
   isHeavyMcpAction,
+  resolveMcpSyncBatchClientTimeoutMs,
 } from './mcpTransportBudgets.mjs';
+
+export { resolveMcpSyncBatchClientTimeoutMs };
 
 /** Default HTTP timeouts for operator MCP CLI (agents + CI). */
 
