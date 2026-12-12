@@ -196,7 +196,9 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `decomposition_blocked` | agents.plan_propose mode=decompose_node — parent has open decomposition children |
 | `already_claimed` | agents.work_next — check in_progress lease (H11); handoff if wrong agent; plan_reclaim_stale if stale |
 | `not_executable` | kind note and catalog are memory, not work. Do not plan_claim them. Claim a task, step, or issue on the same home. |
-| `status_not_claimable` | agents.plan_get on the same home. Claim only pending or ready nodes, or an in_progress node whose lease has expired. |
+| `status_not_claimable` | agents.plan_get on the same home. Claim pending, ready, verifying (QA / verification lane — qa_engineer with can_verify), or in_progress when the lease expired. |
+| `verification_pending` | status=verifying — agents.plan_claim with qa_engineer / verifier fleet (review evidence; independent reviewer policy still applies). |
+| `projection_empty_see_summary` | Unscoped plan_get detail=compact omits task rows by wire budget — read summary.counts_by_status or pass node_id + max_depth 1..2 for a subtree. |
 | `skill_mismatch` | agents.work_next handoff=true — skill_ids mismatch; follow recovery.next_actions |
 | `missing_capability` | agents.ensure_agent create=false (H5) then create=true, or plan_propose mode=repair_plan |
 | `internal_execution_error` | agents.plan_recovery_scan → plan_propose mode=repair_plan; retry after catalog refresh |
