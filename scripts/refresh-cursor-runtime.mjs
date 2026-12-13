@@ -17,6 +17,11 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 import { pluginMcpOAuthError, pluginMcpPointerError } from '../plugins/agentstack/lib/plugin-kernel/mcpConfig.mjs';
 import { syncPluginRuntimeMcpBearerFromUser } from '../plugins/agentstack/lib/plugin-kernel/pluginMcpRuntimeSync.mjs';
+import {
+  AUTH_SLICE_REL,
+  discoverAgentstackPluginCacheRoots,
+  syncAuthSliceBetweenRoots,
+} from '../plugins/agentstack/lib/plugin-kernel/authSliceSync.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PLUGIN = path.join(ROOT, 'plugins', 'agentstack');
@@ -26,23 +31,8 @@ const SOT_HOOKS = path.join(PLUGIN, 'hooks', 'hooks.json');
 const SOT_MCP = path.join(PLUGIN, 'mcp.json');
 const CURSOR_PLUGINS = path.join(os.homedir(), '.cursor', 'plugins');
 
-/** Auth/MCP slice Cursor cache often keeps from marketplace 0.4.16 while local is newer. */
-const AUTH_SLICE = [
-  'hooks/hooks.json',
-  'hooks/scripts/session-start.mjs',
-  'hooks/scripts/device-code.mjs',
-  'lib/plugin-kernel/mcpConfig.mjs',
-  'lib/plugin-kernel/pluginMcpRuntimeSync.mjs',
-  'lib/plugin-kernel/deviceCodeClient.mjs',
-  // mcp.json: plugin cache URL-only for OAuth Connect (--fix clears stale Bearer mirrors); PAT stays in ~/.cursor/mcp.json.
-  '.cursor-plugin/plugin.json',
-  'mcp.json',
-  'assets/icon.png',
-  'assets/logo.png',
-  'commands/agentstack-authorize.md',
-  'rules/agentstack-prefer.mdc',
-  'skills/agentstack-auth-rbac/SKILL.md',
-];
+/** Auth/MCP slice — see authSliceSync.mjs (shared with session-start hook). */
+const AUTH_SLICE = AUTH_SLICE_REL;
 
 const fix = process.argv.includes('--fix');
 const purge = process.argv.includes('--purge');
@@ -177,31 +167,21 @@ function syncMarketplaceIndexes() {
   }
 }
 
-function syncAuthSlice(pluginRoot) {
+async function syncAuthSlice(pluginRoot) {
   if (samePath(pluginRoot, PLUGIN)) return;
-  for (const rel of AUTH_SLICE) {
-    const src = path.join(PLUGIN, rel);
-    const dest = path.join(pluginRoot, rel);
-    if (!fs.existsSync(src)) continue;
-    const a = fs.readFileSync(src);
-    let b = null;
-    try {
-      b = fs.readFileSync(dest);
-    } catch {
-      /* missing in cache */
-    }
-    if (b && a.equals(b)) continue;
-    if (!fix) {
-      fail(
-        `${dest}: auth-slice drift (${rel}) — plugin-agentstack-* may show 0 tools until refresh-cursor-runtime.mjs --fix + Reload`,
-      );
-    }
-    if (fix) {
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, a);
-      fixed += 1;
-      ok(`synced ${rel} → ${dest}`);
-    }
+  const { drifted, synced } = await syncAuthSliceBetweenRoots(PLUGIN, pluginRoot, {
+    write: fix,
+  });
+  if (!drifted) return;
+  if (!fix) {
+    fail(
+      `${pluginRoot}: auth-slice drift — plugin-agentstack-* may show 0 tools until refresh-cursor-runtime.mjs --fix + Reload`,
+    );
+    return;
+  }
+  for (const rel of synced) {
+    fixed += 1;
+    ok(`synced ${rel} → ${path.join(pluginRoot, rel)}`);
   }
 }
 
@@ -291,7 +271,7 @@ async function scanAndFix() {
     if (path.basename(n) !== 'hooks.json' || !n.includes('agentstack')) continue;
     pluginRoots.add(path.dirname(path.dirname(file)));
   }
-  for (const root of pluginRoots) syncAuthSlice(root);
+  for (const root of pluginRoots) await syncAuthSlice(root);
 
   syncMarketplaceIndexes();
   for (const root of discoverAgentstackPackageRoots()) {

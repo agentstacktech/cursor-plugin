@@ -33,6 +33,7 @@ import {
   pluginCacheBearerDrifted,
   syncPluginRuntimeMcpBearerFromUser,
 } from '../../lib/plugin-kernel/pluginMcpRuntimeSync.mjs';
+import { maybeRepairAuthSliceDriftFromHook } from '../../lib/plugin-kernel/authSliceSync.mjs';
 import { withMcpJsonRmW } from '../../lib/plugin-kernel/mcpJsonRmW.mjs';
 import {
   loadConfidentialClient,
@@ -255,6 +256,22 @@ async function main() {
 
   const gate = describeAgentstackAuthGate(cfg);
   const extras = [];
+
+  if (FROM_HOOK) {
+    try {
+      const { repaired, synced } = await maybeRepairAuthSliceDriftFromHook();
+      if (repaired) {
+        log(`auth-slice repaired (${synced.length} files) — Reload Window if plugin MCP shows 0 tools`);
+        extras.push(
+          'AgentStack: synced auth hooks/kernel into Cursor plugin cache. ' +
+            'Developer: Reload Window if plugin-agentstack-* shows 0 tools; then Connect at ' +
+            'https://agentstack.tech/mcp/connect',
+        );
+      }
+    } catch (e) {
+      log(`auth-slice repair skipped: ${e.message}`);
+    }
+  }
   let authHeaders = agentstackAuthHeaders(cfg);
 
   const autoMsg = await maybeAutoDeviceLogin(gate.kind);
