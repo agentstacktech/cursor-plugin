@@ -10,6 +10,17 @@ import {
 
 export function stepResultData(step) {
   const r = step?.result;
+  const summaryHoist =
+    r?.summary && typeof r.summary === 'object' && r.summary.orphan_count !== undefined
+      ? r.summary
+      : step?.summary &&
+          typeof step.summary === 'object' &&
+          step.summary.orphan_count !== undefined
+        ? step.summary
+        : null;
+  if (summaryHoist) {
+    return { ...summaryHoist, ...pickHoistedBacklogFields(step, r) };
+  }
   if (r?.data && typeof r.data === 'object') {
     return { ...r.data, ...pickHoistedBacklogFields(r, step) };
   }

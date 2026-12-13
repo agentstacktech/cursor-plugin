@@ -912,11 +912,7 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     });
     if (writeArtifact && out) {
       let viewForArtifact = fallback ? mergeExecuteViews([whoami, fallback, tail]) : raw;
-      if (
-        intakeBacklogRepairEnabled() &&
-        intakeBacklogMetricsMissing(viewForArtifact) &&
-        !tailPreloaded
-      ) {
+      if (intakeBacklogRepairEnabled() && intakeBacklogMetricsMissing(viewForArtifact)) {
         phaseLog('intake: backlog metrics missing on wire — repair fetch …');
         const planRev = planRevisionFromIntakeResponse(viewForArtifact);
         const repair = await executeIntakeTailStep(
@@ -925,8 +921,8 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
             id: 'reports',
             action: 'diagnostics.reports.backlog_summary',
             params: intakeBacklogSummaryParams(pid, {
-              limit: 50,
-              ...(planRev > 0 ? { plan_revision: planRev } : {}),
+              force_refresh: true,
+              manifest_only: false,
             }),
           },
           httpOpts,

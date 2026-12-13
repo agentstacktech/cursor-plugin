@@ -40,6 +40,25 @@ function backlogFromView(view) {
     view?.execute,
   );
   const step = steps.find((s) => s?.action === 'diagnostics.reports.backlog_summary');
+  const reportsStepHoists = step ? pickHoistedBacklogFields(step, step?.result) : {};
+  if (
+    step &&
+    reportsStepHoists.orphan_count !== undefined &&
+    reportsStepHoists.orphan_count !== null
+  ) {
+    return {
+      orphan_count: Number(reportsStepHoists.orphan_count),
+      orphan_ingestable_count:
+        reportsStepHoists.orphan_ingestable_count !== undefined
+          ? Number(reportsStepHoists.orphan_ingestable_count)
+          : null,
+      top: [],
+      suggested_ids: [],
+      ingestable_ids: [],
+      orphan_count_source: 'backlog_summary',
+      open_count: reportsStepHoists.open_count,
+    };
+  }
   if (!step) {
     const wnOrphans = orphanCountFromWorkNext(view);
     return {
@@ -227,6 +246,7 @@ export function intakeBacklogMetricsMissing(view) {
   }
   const b = backlogFromView(view);
   if (b.orphan_count_source === 'missing') return true;
+  if (b.projection_stale === true) return true;
   // Empty compact shell ({ ok, data: {} }) must not masquerade as zero orphans.
   if (b.orphan_count === null && (b.open_count === undefined || b.open_count === null)) {
     return true;

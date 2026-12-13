@@ -30,7 +30,9 @@ export function intakeBacklogSummaryParams(pid, extra = {}) {
   return {
     project_id: pid,
     force_refresh: false,
-    manifest_only: true,
+    // Full audit path — manifest_only can under-count orphans until refs index catches up.
+    manifest_only: false,
+    // Audit slice cap — orphans can sit beyond the first 50 open rows.
     limit: 200,
     ...extra,
   };
@@ -80,27 +82,40 @@ export function platformIntakeInboxBatch(pid = 1) {
  * Plan + backlog + work_next (after inbox or skip).
  * Default intake uses one HTTP execute so the server can apply mcp_graph_prefetch / WG batch stamp.
  */
+function intakeSkipBacklogSummary() {
+  const v = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY || '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
+/** W0-5: work_next orphan panel can replace a full backlog_summary when slimming tail latency. */
+export function intakeWorkNextParams(pid) {
+  return compactWorkNextParams(pid, { expand: ['orphan_backlog_top3'] });
+}
+
 export function platformIntakeTailBatch(pid = 1) {
+  const steps = [
+    {
+      id: 'plan',
+      action: 'agents.plan_get',
+      params: revisionOnlyPlanGetParams(pid),
+    },
+  ];
+  if (!intakeSkipBacklogSummary()) {
+    steps.push({
+      id: 'reports',
+      action: 'diagnostics.reports.backlog_summary',
+      params: intakeBacklogSummaryParams(pid),
+    });
+  }
+  steps.push({
+    id: 'wg',
+    action: 'agents.work_next',
+    params: intakeWorkNextParams(pid),
+  });
   return {
     context: { project_id: pid },
     options: intakeOptions('mcp-op intake tail'),
-    steps: [
-      {
-        id: 'plan',
-        action: 'agents.plan_get',
-        params: revisionOnlyPlanGetParams(pid),
-      },
-      {
-        id: 'reports',
-        action: 'diagnostics.reports.backlog_summary',
-        params: intakeBacklogSummaryParams(pid),
-      },
-      {
-        id: 'wg',
-        action: 'agents.work_next',
-        params: compactWorkNextParams(pid),
-      },
-    ],
+    steps,
   };
 }
 
