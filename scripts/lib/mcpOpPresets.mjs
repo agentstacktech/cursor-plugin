@@ -27,13 +27,17 @@ function intakeOptions(goal) {
  * @param {Record<string, unknown>} [extra]
  */
 export function intakeBacklogSummaryParams(pid, extra = {}) {
+  const full = String(process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG || '')
+    .trim()
+    .toLowerCase();
+  const useFull = full === '1' || full === 'true' || full === 'yes';
   return {
     project_id: pid,
     force_refresh: false,
-    // Full audit path — manifest_only can under-count orphans until refs index catches up.
-    manifest_only: false,
-    // Audit slice cap — orphans can sit beyond the first 50 open rows.
-    limit: 200,
+    // Phase-0 default: manifest-only + orphan panel on work_next (W0-5). Full WG cross-audit:
+    // AGENTSTACK_MCP_INTAKE_FULL_BACKLOG=1
+    manifest_only: !useFull,
+    limit: useFull ? 200 : 50,
     ...extra,
   };
 }
