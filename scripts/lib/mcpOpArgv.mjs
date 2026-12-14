@@ -29,6 +29,8 @@ export function parseMcpOpArgv(argv, hooks = {}) {
   let tailPhasedCli = false;
   let tailReportsOnlyCli = false;
   let breakLockCli = false;
+  let manifestOnlyCli = false;
+  let skipBacklogSummaryCli = false;
   let throughSafeCycle = 'gates';
   let allowPromote = false;
   let resumeFile;
@@ -78,6 +80,16 @@ export function parseMcpOpArgv(argv, hooks = {}) {
       i += 1;
       continue;
     }
+    if (a === '--manifest-only') {
+      manifestOnlyCli = true;
+      i += 1;
+      continue;
+    }
+    if (a === '--skip-backlog-summary') {
+      skipBacklogSummaryCli = true;
+      i += 1;
+      continue;
+    }
     if (a === '--promote') {
       allowPromote = true;
       i += 1;
@@ -121,6 +133,8 @@ export function parseMcpOpArgv(argv, hooks = {}) {
     tailPhasedCli,
     tailReportsOnlyCli,
     breakLockCli,
+    manifestOnlyCli,
+    skipBacklogSummaryCli,
     throughSafeCycle,
     allowPromote,
     resumeFile,

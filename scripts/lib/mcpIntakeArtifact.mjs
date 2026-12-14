@@ -258,6 +258,18 @@ export function intakeBacklogMetricsMissing(view) {
   if (reportsStep && pickHoistedBacklogFields(reportsStep).orphan_count !== undefined) {
     return false;
   }
+  const wnOrphans = orphanCountFromWorkNext(view);
+  if (wnOrphans != null) {
+    const reportsFailed =
+      reportsStep &&
+      String(reportsStep.status || '').toLowerCase() !== 'success';
+    const reportsThin =
+      reportsStep &&
+      pickHoistedBacklogFields(reportsStep).orphan_count === undefined;
+    if (!reportsStep || reportsFailed || reportsThin) {
+      return false;
+    }
+  }
   const b = backlogFromView(view);
   if (b.orphan_count_source === 'missing') return true;
   if (b.projection_stale === true) return true;

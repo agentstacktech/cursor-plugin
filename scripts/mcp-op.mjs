@@ -149,6 +149,8 @@ Options:
   --tail-phased       intake only: plan → reports → wg as 3 HTTP calls (pool-degraded)
   --tail-reports-only intake only: backlog_summary (no plan_get/work_next — use when WG gated)
   --break-lock        intake only: remove stale single-flight lock if expired
+  --manifest-only     intake only: manifest denorm backlog (orphan probe; not full WG audit SoT)
+  --skip-backlog-summary intake only: omit backlog_summary (orphan panel via work_next expand)
   --through=gates|diff|promote  safe-cycle stop point
   --promote           safe-cycle: allow promote step (G0 gate reminder on stderr)
   --file=PATH         batch-resume: full JSON envelope
@@ -176,6 +178,8 @@ async function runIntake(pid, {
   tailPhasedCli,
   tailReportsOnlyCli,
   breakLockCli,
+  manifestOnlyCli,
+  skipBacklogSummaryCli,
 }) {
   setIntakeStdoutMirror(true);
   phaseLog(`intake: cli invoked (progress file: ${opProgressLogPath()})`);
@@ -187,6 +191,12 @@ async function runIntake(pid, {
   }
   if (tailReportsOnlyCli) {
     process.env.AGENTSTACK_MCP_INTAKE_TAIL_REPORTS_ONLY = '1';
+  }
+  if (manifestOnlyCli) {
+    process.env.AGENTSTACK_MCP_INTAKE_MANIFEST_ONLY = '1';
+  }
+  if (skipBacklogSummaryCli) {
+    process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
   }
   const result = await runPhasedIntake(pid, {
     full,
@@ -216,6 +226,8 @@ async function main() {
     tailPhasedCli,
     tailReportsOnlyCli,
     breakLockCli,
+    manifestOnlyCli,
+    skipBacklogSummaryCli,
     throughSafeCycle,
     allowPromote,
     resumeFile,
@@ -236,6 +248,8 @@ async function main() {
         tailPhasedCli,
         tailReportsOnlyCli,
         breakLockCli,
+        manifestOnlyCli,
+        skipBacklogSummaryCli,
       });
       return;
     case 'work-next': {

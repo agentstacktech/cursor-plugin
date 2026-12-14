@@ -119,6 +119,27 @@ test('synthesizeStepsFromWireEnvelope maps compact whoami to intake step', () =>
   assert.equal(steps[0].status, 'success');
 });
 
+test('synthesizeStepsFromWireEnvelope expands partial tail receipt', () => {
+  const steps = synthesizeStepsFromWireEnvelope({
+    ok: false,
+    partial_success: true,
+    failed_step_index: 1,
+    failed_step_error_code: 'client_timeout',
+    completion: {
+      completed: ['agents.plan_get'],
+      pending: [{ action: 'diagnostics.reports.backlog_summary' }, { action: 'agents.work_next' }],
+    },
+    data: { revision: 99 },
+  });
+  assert.equal(steps?.length, 3);
+  assert.equal(steps[0].id, 'plan');
+  assert.equal(steps[0].status, 'success');
+  assert.equal(steps[0].result?.data?.revision, 99);
+  assert.equal(steps[1].action, 'diagnostics.reports.backlog_summary');
+  assert.equal(steps[1].status, 'error');
+  assert.equal(steps[2].id, 'wg');
+});
+
 test('intakeCollectionOk passes skip-inbox tail when wire v2 steps synthesized', () => {
   const tail = mergeExecuteViews([
     {

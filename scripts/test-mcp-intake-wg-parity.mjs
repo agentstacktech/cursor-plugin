@@ -5,6 +5,7 @@ import {
   intakeBacklogSummaryParams,
   intakeWorkNextParams,
   platformIntakeTailBatch,
+  platformIntakeWhoamiInboxTailBatch,
   platformIntakeWhoamiTailBatch,
 } from './lib/mcpOpPresets.mjs';
 import { revisionOnlyPlanGetParams } from './lib/mcpWgPresets.mjs';
@@ -23,5 +24,13 @@ assert.equal(whoamiTail.length, 4);
 assert.equal(whoamiTail[0].id, 'whoami');
 assert.deepEqual(whoamiTail.slice(1).map((s) => s.id), ['plan', 'reports', 'wg']);
 
+const whoamiInboxTail = platformIntakeWhoamiInboxTailBatch(1).steps;
+assert.equal(whoamiInboxTail.length, 5);
+assert.deepEqual(
+  whoamiInboxTail.map((s) => s.id),
+  ['whoami', 'inbox', 'plan', 'reports', 'wg'],
+);
+
 console.log('✔ intake tail plan/wg params (revision-only plan + wg-loop work_next)');
 console.log('✔ skip-inbox whoami+tail batch is whoami + platformIntakeTailBatch');
+console.log('✔ default whoami+inbox+tail single HTTP batch (5 steps)');

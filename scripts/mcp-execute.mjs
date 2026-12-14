@@ -25,12 +25,18 @@ import {
   postAgentstackExecute,
   resolveMcpBaseUrl,
 } from '../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs';
-import { ensureDirectExecutionIntent } from '../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
 import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
 import { normalizeSingleExecuteEnvelope } from './lib/mcpNormalizeWire.mjs';
 import { normalizeStepParams } from './lib/mcpOpParams.mjs';
 import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
-import { coalesceDuplicatePlanGetInBatch } from './lib/mcpBatchPlanGetCoalesce.mjs';
+import { prepareOperatorExecuteBatch } from './lib/mcpOpBatch.mjs';
+import {
+  HOSTING_PATCH_CAP,
+  HOSTING_PUT_CAP,
+  splitHostingPatchSteps,
+  splitHostingPutSteps,
+  splitHubTenantBatch,
+} from './lib/mcpOpBatchSplit.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 const _SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -425,90 +431,22 @@ async function main() {
     planExecuteMode,
     paramsFile,
   });
-  if (projectId && Number.isFinite(projectId) && !batch.context) {
-    batch.context = { project_id: projectId };
-  }
   applyBatchTransportOptions(batch, { batchAsync, idempotencyKey, instructionHash });
-  const { batch: coalescedPlanGet, dropped: planGetDropped } =
-    coalesceDuplicatePlanGetInBatch(batch);
+  const { batch: anchored, planGetDropped } = prepareOperatorExecuteBatch(batch, {
+    projectId,
+  });
   if (planGetDropped > 0) {
     console.error(
       `[mcp-execute] coalesced ${planGetDropped} duplicate agents.plan_get step(s)`,
     );
   }
-  const anchored = ensureDirectExecutionIntent(coalescedPlanGet);
   const ctxPid = Number(anchored?.context?.project_id || projectId || 0);
   const forceScope = process.argv.includes('--force-scope');
   const autoSplit = !process.argv.includes('--no-auto-split');
   const HUB_ACTIONS = loadEcosystemHubActions();
   const ECOSYSTEM_PID = 1;
 
-  const HOSTING_PUT_CAP = 4;
-  const HOSTING_PATCH_CAP = 5;
   const splitHostingPuts = process.argv.includes('--split-hosting-puts');
-
-  function splitHostingPatchSteps(batch) {
-    const steps = Array.isArray(batch?.steps) ? batch.steps : [];
-    const patches = [];
-    const rest = [];
-    for (const step of steps) {
-      if (!step || typeof step !== 'object') continue;
-      const act = String(step.action || '');
-      if (act === 'hosting.bucket.file.patch' || act === 'hosting.workspace.file.patch') {
-        patches.push(step);
-      } else rest.push(step);
-    }
-    if (patches.length <= HOSTING_PATCH_CAP) return null;
-    const chunks = [];
-    for (let i = 0; i < patches.length; i += HOSTING_PATCH_CAP) {
-      chunks.push(patches.slice(i, i + HOSTING_PATCH_CAP));
-    }
-    const executes = chunks.map((chunk, idx) => ({
-      ...batch,
-      steps: idx === chunks.length - 1 ? [...chunk, ...rest] : [...chunk],
-    }));
-    return executes.length > 1 ? executes : null;
-  }
-
-  function splitHostingPutSteps(batch) {
-    const steps = Array.isArray(batch?.steps) ? batch.steps : [];
-    const puts = [];
-    const rest = [];
-    for (const step of steps) {
-      if (!step || typeof step !== 'object') continue;
-      if (String(step.action || '') === 'hosting.workspace.file.put') puts.push(step);
-      else rest.push(step);
-    }
-    if (puts.length <= HOSTING_PUT_CAP && !splitHostingPuts) return null;
-    if (puts.length <= 1) return null;
-    const chunks = [];
-    const size = splitHostingPuts ? 1 : HOSTING_PUT_CAP;
-    for (let i = 0; i < puts.length; i += size) {
-      chunks.push(puts.slice(i, i + size));
-    }
-    const executes = chunks.map((chunk, idx) => ({
-      ...batch,
-      steps: idx === chunks.length - 1 ? [...chunk, ...rest] : [...chunk],
-    }));
-    return executes.length > 1 ? executes : null;
-  }
-
-  function splitHubTenantBatch(batch, tenantPid) {
-    const hub = [];
-    const tenant = [];
-    for (const step of batch.steps || []) {
-      if (!step || typeof step !== 'object') continue;
-      const sp = Number(step.params?.project_id || tenantPid);
-      const act = String(step.action || '');
-      if (HUB_ACTIONS.has(act) && sp === ECOSYSTEM_PID) hub.push(step);
-      else tenant.push(step);
-    }
-    if (!hub.length || !tenant.length) return null;
-    return [
-      { ...batch, context: { ...(batch.context || {}), project_id: ECOSYSTEM_PID }, steps: hub },
-      { ...batch, context: { ...(batch.context || {}), project_id: tenantPid }, steps: tenant },
-    ];
-  }
 
   if (ctxPid > 0 && Array.isArray(anchored?.steps)) {
     let scopeLeak = false;
@@ -524,7 +462,7 @@ async function main() {
           if (forceScope) {
             console.warn(msg);
           } else if (autoSplit) {
-            const parts = splitHubTenantBatch(anchored, ctxPid);
+            const parts = splitHubTenantBatch(anchored, ctxPid, HUB_ACTIONS, ECOSYSTEM_PID);
             if (parts) {
               console.error(`${msg} — auto-split into ${parts.length} executes (use --no-auto-split to block)`);
               const baseUrl = resolveMcpBaseUrl(cfg);
@@ -583,7 +521,10 @@ async function main() {
     return;
   }
 
-  const hostingParts = splitHostingPutSteps(anchored);
+  const hostingParts = splitHostingPutSteps(anchored, {
+    cap: HOSTING_PUT_CAP,
+    onePerExecute: splitHostingPuts,
+  });
   if (hostingParts) {
     console.error(
       `[mcp-execute] split-hosting-puts: ${hostingParts.length} sequential executes (${anchored.steps?.length || 0} steps)`,

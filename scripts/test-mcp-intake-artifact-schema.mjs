@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIntakeArtifactFields } from './lib/mcpIntakeArtifact.mjs';
+import {
+  buildIntakeArtifactFields,
+  intakeBacklogMetricsMissing,
+} from './lib/mcpIntakeArtifact.mjs';
 
 test('buildIntakeArtifactFields merged_actionable prefer work_next when no orphans', () => {
   const view = {
@@ -96,4 +99,34 @@ test('buildIntakeArtifactFields exposes plan_revision_at_intake from plan_get st
   };
   const fields = buildIntakeArtifactFields(view, 1);
   assert.equal(fields.plan_revision_at_intake, 1667);
+});
+
+test('intakeBacklogMetricsMissing accepts work_next orphan panel when reports thin', () => {
+  const view = {
+    steps: [
+      {
+        id: 'plan',
+        action: 'agents.plan_get',
+        status: 'success',
+        result: { data: { revision: 1 } },
+      },
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'error',
+        error_code: 'client_timeout',
+      },
+      {
+        id: 'wg',
+        action: 'agents.work_next',
+        status: 'success',
+        result: {
+          data: {
+            orphan_backlog_panel: { orphan_count: 0, graph_revision: 1 },
+          },
+        },
+      },
+    ],
+  };
+  assert.equal(intakeBacklogMetricsMissing(view), false);
 });

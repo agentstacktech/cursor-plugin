@@ -111,6 +111,8 @@ export function platformIntakeInboxBatch(pid = 1) {
  * Plan + backlog + work_next (after inbox or skip).
  * Default intake uses one HTTP execute so the server can apply mcp_graph_prefetch / WG batch stamp.
  */
+// Orphan panel: work_next expand=orphan_backlog_top3 (default intake tail wg). Skip backlog_summary
+// when orphan_count has been 0 on recent polls; full audit remains SoT when env unset.
 function intakeSkipBacklogSummary() {
   const v = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY || '').trim().toLowerCase();
   return v === '1' || v === 'true' || v === 'yes';
@@ -155,6 +157,23 @@ export function platformIntakeWhoamiTailBatch(pid = 1) {
     options: intakeOptions('mcp-op intake whoami+tail'),
     steps: [
       { id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } },
+      ...platformIntakeTailBatch(pid).steps,
+    ],
+  };
+}
+
+/** Default inbox path: whoami + inbox + tail in one HTTP (prefetch + batch backlog stamp). */
+export function platformIntakeWhoamiInboxTailBatch(pid = 1) {
+  return {
+    context: { project_id: pid },
+    options: intakeOptions('mcp-op intake whoami+inbox+tail'),
+    steps: [
+      { id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } },
+      {
+        id: 'inbox',
+        action: 'bots.bus.inbox_operator_intake',
+        params: { project_id: pid, ...INBOX_PARAMS },
+      },
       ...platformIntakeTailBatch(pid).steps,
     ],
   };

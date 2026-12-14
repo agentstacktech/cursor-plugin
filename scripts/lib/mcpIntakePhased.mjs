@@ -23,6 +23,7 @@ import {
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
   platformIntakeWhoamiInboxBatch,
+  platformIntakeWhoamiInboxTailBatch,
   platformIntakeWhoamiTailBatch,
 } from './mcpOpPresets.mjs';
 import { heavyOperatorTimeoutMs } from './mcpOpTimeout.mjs';
@@ -77,6 +78,20 @@ const INTAKE_STEP_ID_BY_ACTION = {
   'agents.work_next': 'wg',
 };
 
+function pendingActionsFromCompletionReceipt(response) {
+  const pending = response?.completion?.pending;
+  if (!Array.isArray(pending) || !pending.length) return [];
+  return pending
+    .map((ref) => {
+      if (typeof ref === 'string') return ref.trim();
+      if (ref && typeof ref === 'object') {
+        return String(ref.action || ref.tool || ref.id || '').trim();
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
 /** Wire envelope v2 collapses single-step batches — synthesize intake step rows. */
 export function synthesizeStepsFromWireEnvelope(response) {
   if (!response || typeof response !== 'object') return null;
@@ -85,7 +100,60 @@ export function synthesizeStepsFromWireEnvelope(response) {
     return null;
   }
   const completed = response.completion?.completed;
-  if (!Array.isArray(completed) || completed.length !== 1) return null;
+  if (!Array.isArray(completed) || completed.length === 0) return null;
+  const pendingActions = pendingActionsFromCompletionReceipt(response);
+
+  if (completed.length > 1 || pendingActions.length > 0) {
+    const failedIds = new Set(
+      (Array.isArray(response.failed_step_ids) ? response.failed_step_ids : []).map(
+        (x) => String(x),
+      ),
+    );
+    const failCode = response.failed_step_error_code || response.error_code;
+    const failMsg =
+      response.error_message || response.error || response.message;
+    const failedIdx = Number(
+      response.failed_step_index ?? response.data?.failed_step_index,
+    );
+    const steps = completed.map((raw, i) => {
+      const action = String(raw || '').trim();
+      const stepId =
+        INTAKE_STEP_ID_BY_ACTION[action] || action;
+      const failed =
+        failedIds.has(stepId) ||
+        failedIds.has(action) ||
+        (Number.isFinite(failedIdx) && i >= failedIdx);
+      return {
+        id: stepId,
+        action,
+        status: failed ? 'error' : 'success',
+        error_code: failed ? failCode : undefined,
+        error_message: failed ? failMsg : undefined,
+      };
+    });
+    for (const action of pendingActions) {
+      const stepId = INTAKE_STEP_ID_BY_ACTION[action] || action;
+      steps.push({
+        id: stepId,
+        action,
+        status: 'error',
+        error_code: failCode || 'batch_step_pending',
+        error_message: failMsg,
+      });
+    }
+    const lastOk = [...steps].reverse().find((s) => s.status === 'success');
+    if (
+      lastOk &&
+      response.data !== undefined &&
+      response.data !== null &&
+      typeof response.data === 'object' &&
+      !Array.isArray(response.data.steps)
+    ) {
+      lastOk.result = { data: response.data };
+    }
+    return steps;
+  }
+
   const action = String(completed[0] || '').trim();
   if (!action) return null;
   const stepId =
@@ -826,51 +894,91 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
       ({ inbox, fallback, skipInbox: inboxSkipped } = await runInboxPhase(pid, httpOpts));
       timings.inbox_ms = Date.now() - tInbox;
     } else {
-      phaseLog('intake: whoami+inbox (single HTTP) …');
-      const whoamiInboxTimeout = Math.max(
-        intakeStepTimeoutMs('whoami'),
-        intakeInboxTimeoutMs(),
-      );
-      try {
-        const combined = await executeIntakeWhoamiWithRegistryRetry(
-          () => platformIntakeWhoamiInboxBatch(pid),
-          httpOpts,
-          { timeoutMs: whoamiInboxTimeout },
-        );
-        const steps = responseSteps(combined);
-        whoami = {
-          ...combined,
-          steps: steps.filter(
-            (s) => s?.id === 'whoami' || s?.action === 'bots.bus.whoami',
-          ),
-        };
-        inbox = {
-          ...combined,
-          steps: steps.filter(
-            (s) =>
-              s?.id === 'inbox' || s?.action === 'bots.bus.inbox_operator_intake',
-          ),
-        };
-        if (inboxActionNotFound(inbox)) {
-          const fb = await runInboxPhase(pid, httpOpts);
-          fallback = fb.fallback;
+      const intakeSingleHttpTail =
+        !intakeTailPhasedRevisionEnabled() && !intakeTailLegacySequentialEnabled();
+      const isWhoamiStep = (s) =>
+        s?.id === 'whoami' || s?.action === 'bots.bus.whoami';
+      const isInboxStep = (s) =>
+        s?.id === 'inbox' || s?.action === 'bots.bus.inbox_operator_intake';
+      const isTailStep = (s) => ['plan', 'reports', 'wg'].includes(String(s?.id || ''));
+      if (intakeSingleHttpTail) {
+        phaseLog('intake: whoami+inbox+tail (single HTTP) …');
+        const tCombined = Date.now();
+        try {
+          const combined = await executeIntakeWhoamiWithRegistryRetry(
+            () => platformIntakeWhoamiInboxTailBatch(pid),
+            httpOpts,
+            { timeoutMs: intakeTailHandoffTimeoutMs() },
+          );
+          const steps = responseSteps(combined);
+          whoami = { ...combined, steps: steps.filter(isWhoamiStep) };
+          inbox = { ...combined, steps: steps.filter(isInboxStep) };
+          if (inboxActionNotFound(inbox)) {
+            const fb = await runInboxPhase(pid, httpOpts);
+            fallback = fb.fallback;
+          }
+          tailPreloaded = { ...combined, steps: steps.filter(isTailStep) };
+          timings.whoami_ms = 0;
+          timings.inbox_ms = 0;
+          timings.tail_ms = Date.now() - tCombined;
+        } catch (err) {
+          whoami = intakeStepErrorEnvelope(
+            'mcp-op intake whoami+inbox+tail',
+            'whoami',
+            'bots.bus.whoami',
+            err,
+          );
+          inbox = intakeStepErrorEnvelope(
+            'mcp-op intake whoami+inbox+tail',
+            'inbox',
+            'bots.bus.inbox_operator_intake',
+            err,
+          );
+          timings.whoami_ms = Date.now() - t0;
+          timings.inbox_ms = 0;
         }
-      } catch (err) {
-        whoami = intakeStepErrorEnvelope(
-          'mcp-op intake whoami+inbox',
-          'whoami',
-          'bots.bus.whoami',
-          err,
+      } else {
+        phaseLog('intake: whoami+inbox (single HTTP) …');
+        const whoamiInboxTimeout = Math.max(
+          intakeStepTimeoutMs('whoami'),
+          intakeInboxTimeoutMs(),
         );
-        inbox = intakeStepErrorEnvelope(
-          'mcp-op intake whoami+inbox',
-          'inbox',
-          'bots.bus.inbox_operator_intake',
-          err,
-        );
+        try {
+          const combined = await executeIntakeWhoamiWithRegistryRetry(
+            () => platformIntakeWhoamiInboxBatch(pid),
+            httpOpts,
+            { timeoutMs: whoamiInboxTimeout },
+          );
+          const steps = responseSteps(combined);
+          whoami = {
+            ...combined,
+            steps: steps.filter(isWhoamiStep),
+          };
+          inbox = {
+            ...combined,
+            steps: steps.filter(isInboxStep),
+          };
+          if (inboxActionNotFound(inbox)) {
+            const fb = await runInboxPhase(pid, httpOpts);
+            fallback = fb.fallback;
+          }
+        } catch (err) {
+          whoami = intakeStepErrorEnvelope(
+            'mcp-op intake whoami+inbox',
+            'whoami',
+            'bots.bus.whoami',
+            err,
+          );
+          inbox = intakeStepErrorEnvelope(
+            'mcp-op intake whoami+inbox',
+            'inbox',
+            'bots.bus.inbox_operator_intake',
+            err,
+          );
+        }
+        timings.whoami_ms = Date.now() - t0;
+        timings.inbox_ms = 0;
       }
-      timings.whoami_ms = Date.now() - t0;
-      timings.inbox_ms = 0;
     }
     const tTail = Date.now();
     let tail;

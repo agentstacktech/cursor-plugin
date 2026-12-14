@@ -6,6 +6,21 @@ import { compactExecuteSummary } from './mcpCompactSummary.mjs';
 import { executeBatch, executeReadBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
 import { batchTimeoutMs, timeoutMsForAction } from './mcpOpTimeout.mjs';
+import { coalesceDuplicatePlanGetInBatch } from './mcpBatchPlanGetCoalesce.mjs';
+import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
+
+/** Operator execute path: coalesce duplicate plan_get + semantic anchor (SoT for mcp-execute). */
+export function prepareOperatorExecuteBatch(batch, { projectId } = {}) {
+  if (projectId && Number.isFinite(projectId) && batch && !batch.context) {
+    batch.context = { project_id: projectId };
+  }
+  const { batch: coalesced, dropped: planGetDropped } =
+    coalesceDuplicatePlanGetInBatch(batch);
+  return {
+    batch: ensureDirectExecutionIntent(coalesced),
+    planGetDropped,
+  };
+}
 
 export function singleActionBatch(action, params, projectId, goal) {
   const pid = Number(projectId);

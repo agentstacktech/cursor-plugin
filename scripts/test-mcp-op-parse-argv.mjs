@@ -33,6 +33,12 @@ test('parseMcpOpArgv tail degraded flags', () => {
   assert.equal(p.skipInboxCli, true);
 });
 
+test('parseMcpOpArgv manifest-only backlog flags', () => {
+  const p = parseMcpOpArgv(['intake', '--manifest-only', '--skip-backlog-summary']);
+  assert.equal(p.manifestOnlyCli, true);
+  assert.equal(p.skipBacklogSummaryCli, true);
+});
+
 test('parseMcpOpArgv --step collects chunks via hook', () => {
   const chunks = [];
   const p = parseMcpOpArgv(
