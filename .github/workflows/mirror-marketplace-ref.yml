@@ -1,0 +1,35 @@
+name: Mirror marketplace ref
+
+# Cursor resolves this marketplace with `git ls-remote <url> main` and skips the
+# plugin when that ref is missing (loader fallback is "main", not the default branch).
+# Commits land on master. Fast-forward the other ref to the same commit.
+# A push made with GITHUB_TOKEN does not start another workflow run.
+
+on:
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-marketplace-ref
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fast-forward the sibling ref
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_NAME}" = "master" ]; then
+            dest=main
+          else
+            dest=master
+          fi
+          git push origin "HEAD:refs/heads/${dest}"

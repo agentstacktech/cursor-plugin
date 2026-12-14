@@ -12,6 +12,8 @@
 **Marketplace (recommended):** Cursor → Settings → Plugins → **Add marketplace** →  
 `https://github.com/agentstacktech/cursor-plugin` → install **AgentStack** → Reload Window.
 
+Cursor resolves that URL at ref **`main`**. This repo keeps `main` and `master` on the same commit (`.github/workflows/mirror-marketplace-ref.yml`). A missing `main` shows `git ls-remote did not return a resolvable commit for ref "main"`.
+
 Do **not** point a Private marketplace at `file:///D:/...` unless Git is on **system** PATH and the folder is a git clone — otherwise Cursor shows `spawn git ENOENT` / `Failed to resolve git ref "HEAD"`. Maintainers: [`LOCAL_INSTALL.md`](LOCAL_INSTALL.md) (`install-local.mjs`).
 
 ```bash
