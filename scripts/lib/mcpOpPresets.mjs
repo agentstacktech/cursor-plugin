@@ -62,7 +62,7 @@ export function intakeBacklogSummaryParams(pid, extra = {}) {
     project_id: pid,
     force_refresh: false,
     manifest_only: !full,
-    limit: full ? 100 : 50,
+    limit: full ? 200 : 50,
     ...extra,
   };
 }

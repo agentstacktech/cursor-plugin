@@ -16,7 +16,7 @@ const tailWg = tail.find((s) => s.id === 'wg');
 assert.deepEqual(tailPlan?.params, revisionOnlyPlanGetParams(1));
 assert.deepEqual(tailReports?.params, intakeBacklogSummaryParams(1));
 assert.equal(tailReports?.params.manifest_only, false);
-assert.equal(tailReports?.params.limit, 100);
+assert.equal(tailReports?.params.limit, 200);
 assert.deepEqual(tailWg?.params, intakeWorkNextParams(1));
 const whoamiTail = platformIntakeWhoamiTailBatch(1).steps;
 assert.equal(whoamiTail.length, 4);

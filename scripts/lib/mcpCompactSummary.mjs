@@ -116,7 +116,7 @@ function backlogSummary(data) {
     orphan_count: data.orphan_count,
     orphan_ingestable_count: data.orphan_ingestable_count,
     open_count: data.open_count,
-    cache_hit: data.cache_meta?.hit ?? data.cache_hit,
+    cache_hit: data.cache_hit === true || data.cache_meta?.hit === true,
     top_orphan_ids: Array.isArray(data.orphan_reports)
       ? data.orphan_reports.slice(0, 5).map((r) => r.id || r.report_id)
       : undefined,
