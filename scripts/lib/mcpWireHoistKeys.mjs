@@ -3,6 +3,9 @@
 export const MCP_DIAGNOSTICS_BACKLOG_HOIST_KEYS = [
   'orphan_count',
   'orphan_ingestable_count',
+  'manifest_orphan_count',
+  'orphan_ingestable_manifest_count',
+  'orphan_count_source',
   'open_count',
   'open_count_audited',
   'linked_count',

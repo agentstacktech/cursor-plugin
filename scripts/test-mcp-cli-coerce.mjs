@@ -16,6 +16,16 @@ const tenantScan = normalizeStepParams(1, { project_id: '1752', scan_profile: 'l
 assert.equal(tenantScan.project_id, 1752);
 assert.equal(tenantScan.scan_profile, 'lite');
 
+const batchIds = ['rpt_a', 'rpt_b'];
+const batch = normalizeStepParams(1, {
+  report_ids: batchIds,
+  include_body: true,
+  envelope: { mode: 'compact' },
+});
+assert.deepEqual(batch.report_ids, batchIds);
+assert.equal(batch.include_body, true);
+assert.deepEqual(batch.envelope, { mode: 'compact' });
+
 const peeled = peelBusTextFlags([
   'reply_target=cursor-ops',
   '--text',

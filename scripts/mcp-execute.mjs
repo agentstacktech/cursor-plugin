@@ -104,7 +104,15 @@ const STRING_CLI_PARAM_KEYS = new Set([
 ]);
 
 function coerceCliParamValue(raw, key = '') {
-  const asString = String(raw ?? '');
+  // JSON --params already parsed arrays/objects. String(array) would join ids
+  // with commas and break diagnostics.reports.batch_get.
+  if (raw == null || Array.isArray(raw) || typeof raw === 'object') return raw;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') {
+    if (STRING_CLI_PARAM_KEYS.has(String(key))) return String(raw);
+    return Number.isFinite(raw) ? raw : String(raw);
+  }
+  const asString = String(raw);
   if (STRING_CLI_PARAM_KEYS.has(String(key))) return asString;
   const v = asString.trim();
   if (

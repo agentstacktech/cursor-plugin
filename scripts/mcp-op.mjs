@@ -76,6 +76,7 @@ import {
 import { ensureClaimAgentId } from './lib/mcpWgRun.mjs';
 import {
   compactWorkNextParams,
+  workNextParamsFromOperatorTail,
   workNextWithEligibilityParams,
   wgLoopBatch,
   wgPlanBodyBatch,
@@ -103,7 +104,7 @@ function usage() {
 
 Commands:
   intake              Phase 0 poll (bus + plan + backlog + work_next)
-  work-next           agents.work_next compact (tail: candidate_count=1..20 detail=full …)
+  work-next           agents.work_next rank_only compact (tail: detail=full | include_execution_eligibility=true for claim prep)
   backlog             diagnostics.reports.backlog_summary
   plan                agents.plan_get (default compact; pass detail= body node_id= …)
   wg-loop|work-loop   plan_get → work_next sequential (mcp_work_loop_v1 read spine)
@@ -239,12 +240,7 @@ async function main() {
       return;
     case 'work-next': {
       const wnExtra = paramsFromTail(projectId, tail);
-      const rankOnly =
-        wnExtra.rank_only === true ||
-        String(wnExtra.rank_only || '').toLowerCase() === 'true';
-      const wnParams = rankOnly
-        ? compactWorkNextParams(projectId, wnExtra)
-        : workNextWithEligibilityParams(projectId, wnExtra);
+      const wnParams = workNextParamsFromOperatorTail(projectId, wnExtra);
       batch = singleActionBatch(
         'agents.work_next',
         wnParams,

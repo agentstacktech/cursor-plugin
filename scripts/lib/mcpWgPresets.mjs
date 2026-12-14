@@ -32,6 +32,21 @@ export function workNextFullHydrateParams(pid, overrides = {}) {
   return workNextWithEligibilityParams(pid, overrides);
 }
 
+/** Operator CLI default: compact rank_only unless tail asks for full eligibility. */
+export function workNextParamsFromOperatorTail(pid, overrides = {}) {
+  const o = { ...overrides };
+  const detailFull = String(o.detail || '').toLowerCase() === 'full';
+  const elig =
+    o.include_execution_eligibility === true ||
+    String(o.include_execution_eligibility || '').toLowerCase() === 'true';
+  const fullFlag =
+    o.full === true || String(o.full || '').toLowerCase() === 'true';
+  if (detailFull || elig || fullFlag) {
+    return workNextWithEligibilityParams(pid, o);
+  }
+  return compactWorkNextParams(pid, o);
+}
+
 /** Full hydrate + fleet eligibility (not rank_only — INC-155654-01 / LIR-32). */
 export function workNextWithEligibilityParams(pid, overrides = {}) {
   const base = {
@@ -57,6 +72,19 @@ export function workNextTimeoutHint(detail = 'compact') {
 /** Shell block_until_ms hint for agents (full eligibility on large pid=1 graphs ~50s+). */
 export function wgFullEligibilityBlockUntilMs() {
   return 480_000;
+}
+
+/**
+ * Compact packet already evaluated eligibility and the next step is claim.
+ * A second full poll would repeat the 8s eligibility cell.
+ */
+export function claimLadderNeedsFullPoll(packet) {
+  const data = packet && packet.data && typeof packet.data === 'object' ? packet.data : packet;
+  if (!data || typeof data !== 'object') return true;
+  const diag = data.diagnostics && typeof data.diagnostics === 'object' ? data.diagnostics : {};
+  const next = data.next_action || (data.next_work && data.next_work.action) || '';
+  if (diag.eligibility_evaluated && String(next) === 'plan_claim') return false;
+  return true;
 }
 
 /** Compact poll + optional full eligibility ladder (claim prep). */

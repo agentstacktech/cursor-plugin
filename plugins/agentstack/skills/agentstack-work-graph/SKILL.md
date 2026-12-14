@@ -40,7 +40,7 @@ See repo `docs/AGENT_PROTOCOL.md` (execute vs read). CI: `npm run audit:read-boo
 3. If `next_action` is set, call that action. Do not `discovery.search`.
 4. Default `detail=compact` **without** expand. Add `expand: ["instruction_packet", "blocked_work"]` only when `state=blocked` — see `discovery.describe` → `agents.work_next` → `loop_compact.recommended_expand`. Avoid standing `detail=full` poll; use `expand[]` panels. When `blocked_reason=operator_closure`, do not treat `hydrate_mode=rank_only` as success — follow recovery ladder.
 5. Cheap batch on one sync `agentstack.execute`: `agents.work_next`, `agents.plan_get`, `agents.plan_claim` (same `project_id` + `home`). When `plan_get` and `work_next` share a batch, the controller stamps `_work_graph_batch_handoff` so compact `plan_get` may build claim eligibility without `include_claimable` on every solo read. **Claim ladder:** Phase 0 `compact` + `rank_only` first; one `workNextWithEligibilityParams` (or `wgClaimLadderSteps` / `wgFullEligibilityBlockUntilMs` ≥ 480000) before `plan_claim`. Full eligibility on large graphs uses scoped fleet index (`eligibility_scope=focus_and_top_k` in diagnostics) when focus/candidates are known — claim outside that scope triggers full-index fail-closed on the server.
-6. **Multi-agent (many Cursor chats, one API key):** compact poll returns `work_candidates[]` rotated by `diagnostics.dispatch_key` (from `context.trace_id` per execute). Pick **your** row’s `claim_params.node_ids` + `if_match_revision` — do not all claim `work_candidates[0]`. CAS `agents.plan_claim` ensures only one winner per leaf; on `plan_claim_owner_conflict`, retry unpinned `limit=1` or the next candidate id.
+6. **Multi-agent (many Cursor chats, one API key):** compact poll returns `work_candidates[]` rotated by diagnostics **dispatch_key** (from `context.trace_id` per execute). Pick **your** row’s **claim_params** `node_ids` + `if_match_revision` — do not all claim `work_candidates[0]`. CAS `agents.plan_claim` ensures only one winner per leaf; on `plan_claim_owner_conflict`, retry unpinned `limit=1` or the next candidate id.
 7. One per sync execute: `agents.plan_propose`, `agents.plan_apply_proposal`, `agents.plan_recovery_scan`, `context.get`, plus heavy LLM (`bots.simulate`, `agents.run` with `wait=true`).
 
 ## `result_kind` before claim
@@ -77,6 +77,8 @@ When a sync batch ends with terminal `discovery.search` (rank_only / closed-loop
 When `config.membership.join_policy` is `open`, call `projects.join` (or REST `POST /projects/{id}/join`) before the loop, then `auth.switch_project`, **`agents.graph_health`** (`home=project_self`), then `agents.work_next` with `expand: ["instruction_packet"]`. Recipe: `mcp_community_hub_v1`.
 
 Join errors: `join_not_allowed` (invite/add_user), `member_cap_reached` → `buffs.get_effective_limits`, `rbac_assign_failed` → `projects.membership.repair`, `rate_limited` → Retry-After. Heavy hub graphs: follow **Leaf overflow** ladder after `graph_health`.
+
+**`when_blocked` / `join_not_allowed`:** Per-action `discovery.describe` → `agents.work_next` (and community `projects.join`) ships `when_blocked[code]` operator hints. If `join_not_allowed`, `config.membership.join_policy` is not `open` — stop retrying `projects.join`; use invite / `projects.add_user` instead. Do not claim WG leaves until join + `auth.switch_project` succeed.
 
 ## Example
 

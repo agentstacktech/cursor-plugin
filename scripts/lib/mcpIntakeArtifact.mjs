@@ -128,15 +128,29 @@ function backlogFromView(view) {
       : null;
   let orphanCountFinal = orphanCount;
   const wnOrphans = orphanCountFromWorkNext(view);
-  if (wnOrphans != null && wnOrphans > orphanCountFinal) {
-    orphanCountFinal = wnOrphans;
-  }
-  const countSource =
+  let countSource =
     orphanCountKnown || payload?.open_count !== undefined
       ? 'backlog_summary'
       : Object.keys(payload).length > 0 && (payload?.open_count !== undefined || top.length > 0)
         ? 'backlog_summary_partial'
         : 'missing';
+  const manifestOrphans = Number(payload?.manifest_orphan_count);
+  if (
+    orphanCount === 0 &&
+    Number.isFinite(manifestOrphans) &&
+    manifestOrphans > 0
+  ) {
+    orphanCountFinal = manifestOrphans;
+    countSource = 'manifest_orphan_supplement';
+    const manifestIngestable = Number(payload?.orphan_ingestable_manifest_count);
+    if (Number.isFinite(manifestIngestable)) {
+      orphanIngestable = manifestIngestable;
+    }
+  }
+  const hoistedSource = String(payload?.orphan_count_source || '').trim();
+  if (hoistedSource) {
+    countSource = hoistedSource;
+  }
   return {
     orphan_count: orphanCountKnown ? orphanCountFinal : null,
     orphan_ingestable_count: orphanIngestable,

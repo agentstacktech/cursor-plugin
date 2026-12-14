@@ -715,7 +715,7 @@
 | `integrations.publish_scenario` | `mcp_read` | Publish scenario (live) and enable backing logic. |
 | `integrations.rebind_triggers` | `mcp_read` | Re-sync enabled logic rule triggers for a project or all connection projects. |
 | `integrations.refresh_token` | `mcp_read` | Refresh OAuth access token for a connection when expired (protected storage). |
-| `integrations.register_module` | `mcp_read` | Register a reusable sub-scenario module stub on a parent connection. |
+| `integrations.install_recipe` | `mcp_read` | Install a packaged integration recipe (inbound webhooks, module stubs on a connection). |
 | `integrations.replay_delivery` | `mcp_read` | Replay outbound delivery by durable delivery_id (execution log). |
 | `integrations.replay_delivery_url` | `mcp_read` | Replay outbound POST to an explicit target_url (same as REST deliveries/replay query). |
 | `integrations.replay_inbox` | `mcp_read` | Replay a durable inbox event through the test-hook intake path. |

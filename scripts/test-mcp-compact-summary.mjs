@@ -124,6 +124,80 @@ test('graph_health compact surfaces ingest and byte pressure', () => {
   assert.equal(c.summary.archivable_leaf_total_count, 59);
 });
 
+test('ingest_orphans dry_run compact includes orphan_count_source', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      steps: [
+        {
+          id: 'ingest',
+          action: 'diagnostics.reports.ingest_orphans',
+          status: 'success',
+          result: {
+            dry_run: true,
+            orphan_count: 4,
+            orphan_ingestable_count: 4,
+            orphan_count_source: 'backlog_audit',
+            ingest_ready: true,
+            count: 4,
+          },
+        },
+      ],
+    },
+    { full: false },
+  );
+  const s = c.steps[0].summary;
+  assert.equal(s.orphan_count, 4);
+  assert.equal(s.orphan_count_source, 'backlog_audit');
+  assert.equal(s.ingest_ready, true);
+  assert.equal(s.dry_run, true);
+});
+
+test('backlog_summary compact hoists manifest supplement fields', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      steps: [
+        {
+          id: 'backlog',
+          action: 'diagnostics.reports.backlog_summary',
+          status: 'success',
+          result: {
+            orphan_count: 4,
+            orphan_count_full_audit_slice: 0,
+            manifest_orphan_count: 4,
+            orphan_count_source: 'manifest_supplement',
+            cache_meta: { hit: true },
+          },
+        },
+      ],
+    },
+    { full: false },
+  );
+  const s = c.steps[0].summary;
+  assert.equal(s.orphan_count_source, 'manifest_supplement');
+  assert.equal(s.manifest_orphan_count, 4);
+  assert.equal(s.cache_hit, true);
+});
+
+test('collapsed ingest_orphans single payload uses diagnostics.backlog kind', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        dry_run: true,
+        orphan_count: 4,
+        orphan_count_source: 'manifest_only',
+        ingest_ready: true,
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.collapsed, true);
+  assert.equal(c.summary.kind, 'diagnostics.backlog');
+  assert.equal(c.summary.orphan_count_source, 'manifest_only');
+});
+
 test('compactExecuteSummary reads backlog from hoisted root counters', () => {
   const c = compactExecuteSummary(
     {

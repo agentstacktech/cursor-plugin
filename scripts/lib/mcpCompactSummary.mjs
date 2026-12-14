@@ -112,6 +112,7 @@ function workNextSummary(data) {
 function backlogSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   const out = {
+    ...pickHoistedBacklogFields(data),
     orphan_count: data.orphan_count,
     orphan_ingestable_count: data.orphan_ingestable_count,
     open_count: data.open_count,
@@ -122,6 +123,12 @@ function backlogSummary(data) {
   };
   if (data.ingest_ready === false || data.ingest_ready === true) {
     out.ingest_ready = data.ingest_ready;
+  }
+  if (data.dry_run === true) {
+    out.dry_run = true;
+  }
+  if (data.count !== undefined) {
+    out.count = data.count;
   }
   return out;
 }
@@ -183,6 +190,7 @@ const BY_ACTION = {
   'agents.plan_apply_proposal': (data) =>
     pick(data, ['revision', 'applied', 'proposal_id']),
   'diagnostics.reports.backlog_summary': backlogSummary,
+  'diagnostics.reports.ingest_orphans': backlogSummary,
   'agents.graph_health': graphHealthSummary,
   'hosting.git.status': hostingGitSummary,
   'hosting.journal.job_status': (data) =>

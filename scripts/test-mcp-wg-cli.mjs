@@ -9,6 +9,7 @@ import {
 import {
   compactPlanGetParams,
   compactWorkNextParams,
+  workNextParamsFromOperatorTail,
   workNextWithEligibilityParams,
   workNextWithOrphanExpandParams,
   wgClaimBatch,
@@ -39,6 +40,16 @@ assert.equal(wgLoopSteps(1)[0].action, 'agents.plan_get');
 assert.equal(wgLoopSteps(1)[1].action, 'agents.work_next');
 assert.deepEqual(wgLoopSteps(1)[1].dependsOn, ['plan']);
 assert.equal(compactWorkNextParams(1).rank_only, true);
+assert.equal(workNextParamsFromOperatorTail(1).rank_only, true);
+assert.equal(
+  workNextParamsFromOperatorTail(1, { detail: 'full' }).detail,
+  'full',
+);
+assert.equal(
+  workNextParamsFromOperatorTail(1, { include_execution_eligibility: true })
+    .include_execution_eligibility,
+  true,
+);
 const fullViaPreset = workNextWithEligibilityParams(1, {
   detail: 'full',
   include_execution_eligibility: true,

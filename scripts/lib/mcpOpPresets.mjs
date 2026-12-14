@@ -26,18 +26,43 @@ function intakeOptions(goal) {
  * @param {number} pid
  * @param {Record<string, unknown>} [extra]
  */
-export function intakeBacklogSummaryParams(pid, extra = {}) {
+function intakeWantsManifestOnlyBacklog() {
+  const fast = String(process.env.AGENTSTACK_MCP_INTAKE_MANIFEST_ONLY || '')
+    .trim()
+    .toLowerCase();
+  return fast === '1' || fast === 'true' || fast === 'yes';
+}
+
+function intakeWantsFullBacklog() {
   const full = String(process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG || '')
     .trim()
     .toLowerCase();
-  const useFull = full === '1' || full === 'true' || full === 'yes';
+  if (full === '1' || full === 'true' || full === 'yes') {
+    return true;
+  }
+  // Default Phase-0: WG cross-audit (manifest-only over-counts orphans vs refs plane).
+  return !intakeWantsManifestOnlyBacklog();
+}
+
+/** Dry-run ingest aligns with intake backlog SoT (full audit unless MANIFEST_ONLY=1). */
+export function ingestOrphansParams(pid, extra = {}) {
+  const full = intakeWantsFullBacklog();
+  return {
+    project_id: pid,
+    dry_run: true,
+    manifest_only: !full,
+    limit: 20,
+    ...extra,
+  };
+}
+
+export function intakeBacklogSummaryParams(pid, extra = {}) {
+  const full = intakeWantsFullBacklog();
   return {
     project_id: pid,
     force_refresh: false,
-    // Phase-0 default: manifest-only + orphan panel on work_next (W0-5). Full WG cross-audit:
-    // AGENTSTACK_MCP_INTAKE_FULL_BACKLOG=1
-    manifest_only: !useFull,
-    limit: useFull ? 200 : 50,
+    manifest_only: !full,
+    limit: full ? 100 : 50,
     ...extra,
   };
 }

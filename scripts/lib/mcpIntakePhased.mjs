@@ -922,7 +922,7 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
             action: 'diagnostics.reports.backlog_summary',
             params: intakeBacklogSummaryParams(pid, {
               force_refresh: true,
-              manifest_only: false,
+              ...(planRev > 0 ? { plan_revision: planRev } : {}),
             }),
           },
           httpOpts,
