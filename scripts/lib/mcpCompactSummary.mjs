@@ -346,7 +346,10 @@ function collapsedDataSummary(data) {
       kind: 'diagnostics.reconcile_resolved',
       dry_run: data.dry_run,
       count: data.count,
-      candidate_node_ids: data.candidates.slice(0, 5).map((c) => c.node_id),
+      candidate_node_ids: data.candidates
+        .slice(0, 5)
+        .map((c) => (c && typeof c === 'object' ? c.node_id : undefined))
+        .filter(Boolean),
     };
   }
   return { keys: Object.keys(data).slice(0, 16) };

@@ -312,6 +312,23 @@ test('work_next compact surfaces blocked_work and root next_actions', () => {
   assert.equal(c.summary.next_action, 'agents.create_from_template');
 });
 
+test('reconcile dry_run compact tolerates null candidate rows', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        dry_run: true,
+        apply_action: 'agents.plan_patch',
+        count: 2,
+        candidates: [null, { node_id: 'pl-ok' }],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'diagnostics.reconcile_resolved');
+  assert.deepEqual(c.summary.candidate_node_ids, ['pl-ok']);
+});
+
 test('work_next compact tolerates null next_work (JS typeof null)', () => {
   const c = compactExecuteSummary(
     {
