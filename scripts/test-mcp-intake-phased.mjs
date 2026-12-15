@@ -15,6 +15,10 @@ import {
   synthesizeStepsFromWireEnvelope,
 } from './lib/mcpIntakePhased.mjs';
 import {
+  intakeIngestDryRunProbeEnabled,
+  intakeTailStepIds,
+} from './lib/mcpOpPresets.mjs';
+import {
   batchTimeoutMs,
   busNotifyTimeoutMs,
   timeoutMsForAction,
@@ -22,6 +26,7 @@ import {
 import {
   buildIntakeArtifactFields,
   intakeBacklogMetricsMissing,
+  injectIntakeBacklogRepair,
   patchIntakeViewWithBacklogRepair,
 } from './lib/mcpIntakeArtifact.mjs';
 
@@ -55,6 +60,7 @@ test('tail step timeouts are bounded per step', () => {
   assert.equal(intakeTailStepTimeoutMs('whoami'), 30_000);
   assert.equal(intakeTailStepTimeoutMs('plan'), 45_000);
   assert.equal(intakeTailStepTimeoutMs('reports'), 45_000);
+  assert.equal(intakeTailStepTimeoutMs('ingest_probe'), 90_000);
   assert.equal(intakeTailStepTimeoutMs('wg'), 60_000);
   if (prevTail !== undefined) process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS = prevTail;
   else delete process.env.AGENTSTACK_MCP_INTAKE_TAIL_TIMEOUT_MS;
@@ -175,6 +181,29 @@ test('intakeCollectionOk passes skip-inbox tail when wire v2 steps synthesized',
     intakeCollectionOk(merged, { fallback: null, skipInbox: true }),
     true,
   );
+});
+
+test('skip-inbox collectionOk includes ingest_probe when probe env on', () => {
+  const prev = process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE;
+  process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE = '1';
+  try {
+    assert.equal(intakeIngestDryRunProbeEnabled(), true);
+    assert.deepEqual(intakeTailStepIds(), ['plan', 'reports', 'ingest_probe', 'wg']);
+    const view = {
+      ok: true,
+      steps: [
+        { id: 'plan', status: 'success' },
+        { id: 'reports', status: 'success' },
+        { id: 'wg', status: 'success' },
+      ],
+    };
+    assert.equal(intakeCollectionOk(view, { skipInbox: true }), false);
+    view.steps.splice(2, 0, { id: 'ingest_probe', status: 'success' });
+    assert.equal(intakeCollectionOk(view, { skipInbox: true }), true);
+  } finally {
+    if (prev === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE;
+    else process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE = prev;
+  }
 });
 
 test('planRevisionFromIntakeResponse reads compact plan step', () => {
@@ -305,6 +334,33 @@ test('buildIntakeArtifactFields finds backlog on batch mirror step when reports 
   const fields = buildIntakeArtifactFields(view, 1);
   assert.equal(fields.orphan_backlog.orphan_count, 2);
   assert.deepEqual(fields.merged_actionable.report_ids, ['rpt_abc', 'rpt_def']);
+});
+
+test('injectIntakeBacklogRepair adds synthetic reports when tail omitted backlog', () => {
+  const view = {
+    ok: true,
+    partial_success: true,
+    steps: [
+      { id: 'plan', action: 'agents.plan_get', status: 'success' },
+      { id: 'wg', action: 'agents.work_next', status: 'success' },
+    ],
+  };
+  const repair = {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        orphan_count: 0,
+        open_count: 146,
+      },
+    ],
+  };
+  const patched = injectIntakeBacklogRepair(view, repair);
+  const fields = buildIntakeArtifactFields(patched, 1);
+  assert.equal(fields.orphan_backlog.orphan_count, 0);
+  assert.equal(fields.orphan_backlog.orphan_count_source, 'backlog_summary');
 });
 
 test('patchIntakeViewWithBacklogRepair merges collapsed repair summary into reports step', () => {

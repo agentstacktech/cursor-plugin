@@ -227,3 +227,126 @@ test('collapsed mcp_error server_busy surfaces retry_hint', () => {
   assert.equal(c.collapsed, true);
   assert.match(c.retry_hint, /system\.ping/);
 });
+
+test('intake batch partial_success with all steps ok stays ok true', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: false,
+      success: true,
+      partial_success: true,
+      data: {
+        steps: [
+          { id: 'plan', action: 'agents.plan_get', status: 'success' },
+          { id: 'wg', action: 'agents.work_next', status: 'success' },
+        ],
+      },
+      summary: { total: 2, succeeded: 2, failed: 0 },
+    },
+    { full: false },
+  );
+  assert.equal(c.ok, true);
+  assert.equal(c.summary.total, 2);
+  assert.equal(c.steps.length, 2);
+});
+
+test('work_next terminal partial_success compact stays ok true', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      partial_success: true,
+      recovery_hint: 'pick another node',
+      data: {
+        state: 'blocked',
+        termination_kind: 'platform_terminal',
+        packet: { next_action: { action: 'agents.work_next', reason: 'terminal' } },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.ok, true);
+  assert.equal(c.partial_success, true);
+  assert.equal(c.summary.kind, 'agents.work_next');
+  assert.equal(c.summary.state, 'blocked');
+  assert.equal(c.summary.next_action, 'agents.work_next');
+});
+
+test('scheduler.list_tasks compact surfaces count and readiness', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      steps: [
+        {
+          id: 'sched',
+          action: 'scheduler.list_tasks',
+          status: 'success',
+          result: {
+            count: 3,
+            total: 3,
+            readiness: 'ready',
+            effective_scope: { env_uuid: 'prod' },
+          },
+        },
+      ],
+    },
+    { full: false },
+  );
+  assert.equal(c.ok, true);
+  assert.equal(c.steps[0].summary.count, 3);
+  assert.equal(c.steps[0].summary.readiness, 'ready');
+});
+
+test('diagnostics.reports.list compact surfaces count and top ids', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        count: 2,
+        reports: [
+          { report_id: 'rpt_a', severity: 's1', status: 'open' },
+          { report_id: 'rpt_b', severity: 's2', status: 'open' },
+        ],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.collapsed, true);
+  assert.equal(c.summary.count, 2);
+  assert.deepEqual(c.summary.top_report_ids, ['rpt_a', 'rpt_b']);
+});
+
+test('multi-step batch compact includes summary.total', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      summary: { total: 2, succeeded: 2, failed: 0, skipped: 0 },
+      data: {
+        steps: [
+          {
+            id: 'a',
+            action: 'agents.plan_cleanup_preview',
+            status: 'success',
+            result: {
+              data: {
+                cleanup_preview: {
+                  bytes_estimate: 100,
+                  archivable_leaf_total_count: 3,
+                },
+              },
+            },
+          },
+          {
+            id: 'b',
+            action: 'diagnostics.reports.backlog_summary',
+            status: 'success',
+            result: { orphan_count: 0, open_count: 10, graph_revision: 1 },
+          },
+        ],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.total, 2);
+  assert.equal(c.steps.length, 2);
+  assert.equal(c.steps[0].summary.bytes_estimate, 100);
+  assert.equal(c.steps[1].summary.open_count, 10);
+});

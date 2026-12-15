@@ -31,6 +31,7 @@ export function parseMcpOpArgv(argv, hooks = {}) {
   let breakLockCli = false;
   let manifestOnlyCli = false;
   let skipBacklogSummaryCli = false;
+  let ingestProbeCli = false;
   let throughSafeCycle = 'gates';
   let allowPromote = false;
   let resumeFile;
@@ -90,6 +91,11 @@ export function parseMcpOpArgv(argv, hooks = {}) {
       i += 1;
       continue;
     }
+    if (a === '--ingest-probe') {
+      ingestProbeCli = true;
+      i += 1;
+      continue;
+    }
     if (a === '--promote') {
       allowPromote = true;
       i += 1;
@@ -135,6 +141,7 @@ export function parseMcpOpArgv(argv, hooks = {}) {
     breakLockCli,
     manifestOnlyCli,
     skipBacklogSummaryCli,
+    ingestProbeCli,
     throughSafeCycle,
     allowPromote,
     resumeFile,

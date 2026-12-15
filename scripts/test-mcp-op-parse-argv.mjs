@@ -39,6 +39,12 @@ test('parseMcpOpArgv manifest-only backlog flags', () => {
   assert.equal(p.skipBacklogSummaryCli, true);
 });
 
+test('parseMcpOpArgv ingest-probe flag', () => {
+  const p = parseMcpOpArgv(['intake', '--ingest-probe', '--skip-inbox']);
+  assert.equal(p.ingestProbeCli, true);
+  assert.equal(p.skipInboxCli, true);
+});
+
 test('parseMcpOpArgv --step collects chunks via hook', () => {
   const chunks = [];
   const p = parseMcpOpArgv(

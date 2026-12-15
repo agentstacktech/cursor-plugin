@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
 import {
+  INTAKE_ARTIFACT_PATH,
   buildIntakeArtifactFields,
   intakeBacklogMetricsMissing,
 } from './lib/mcpIntakeArtifact.mjs';
@@ -101,6 +105,37 @@ test('buildIntakeArtifactFields exposes plan_revision_at_intake from plan_get st
   assert.equal(fields.plan_revision_at_intake, 1667);
 });
 
+test('buildIntakeArtifactFields pulls ingest ids from work_next panel when manifest hoists only counts', () => {
+  const view = {
+    steps: [
+      {
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: {
+          orphan_count: 1,
+          orphan_ingestable_count: 1,
+          orphan_count_source: 'manifest_only',
+        },
+      },
+      {
+        action: 'agents.work_next',
+        status: 'success',
+        result: {
+          data: {
+            orphan_backlog_top3: {
+              orphan_count: 1,
+              items: [{ report_id: 'rpt_hosting_vite', summary: 'node_vite' }],
+            },
+          },
+        },
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.merged_actionable.prefer, 'orphan_ingest');
+  assert.deepEqual(fields.merged_actionable.report_ids, ['rpt_hosting_vite']);
+});
+
 test('intakeBacklogMetricsMissing accepts work_next orphan panel when reports thin', () => {
   const view = {
     steps: [
@@ -129,4 +164,66 @@ test('intakeBacklogMetricsMissing accepts work_next orphan panel when reports th
     ],
   };
   assert.equal(intakeBacklogMetricsMissing(view), false);
+});
+
+test('skip backlog tail carries open_count from recent artifact without repair step', () => {
+  mkdirSync(dirname(INTAKE_ARTIFACT_PATH), { recursive: true });
+  writeFileSync(
+    INTAKE_ARTIFACT_PATH,
+    JSON.stringify({
+      ok: true,
+      project_id: 1,
+      polled_at: new Date().toISOString(),
+      graph_revision: 9,
+      orphan_backlog: {
+        orphan_count: 0,
+        orphan_count_source: 'backlog_summary',
+        open_count: 142,
+        open_count_audited: 140,
+      },
+    }),
+    'utf8',
+  );
+  const skipEnv = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
+  try {
+    const view = {
+      steps: [
+        {
+          id: 'plan',
+          action: 'agents.plan_get',
+          status: 'success',
+          result: { data: { revision: 9 } },
+        },
+        { id: 'wg', action: 'agents.work_next', status: 'success' },
+      ],
+    };
+    const fields = buildIntakeArtifactFields(view, 1);
+    assert.equal(fields.orphan_backlog.orphan_count_source, 'missing');
+    assert.equal(fields.orphan_backlog.open_count, 142);
+    assert.equal(fields.intake_open_count_carried, true);
+  } finally {
+    if (skipEnv === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+    else process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = skipEnv;
+  }
+});
+
+test('skip backlog tail without reports step marks metrics missing until repair', () => {
+  const prev = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
+  try {
+    const view = {
+      steps: [
+        { id: 'plan', action: 'agents.plan_get', status: 'success' },
+        { id: 'wg', action: 'agents.work_next', status: 'success' },
+      ],
+    };
+    assert.equal(intakeBacklogMetricsMissing(view), true);
+    const fields = buildIntakeArtifactFields(view, 1);
+    assert.equal(fields.orphan_backlog.orphan_count_source, 'missing');
+    assert.equal(fields.intake_tail_backlog_skipped, true);
+  } finally {
+    if (prev === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+    else process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = prev;
+  }
 });

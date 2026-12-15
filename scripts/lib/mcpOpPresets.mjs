@@ -3,10 +3,14 @@
  * Gene: repo.plugins.hooks.contract.gen1 · shared.diagnostics.report_ingest.gen1
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   compactWorkNextParams,
   revisionOnlyPlanGetParams,
 } from './mcpWgPresets.mjs';
+
+const INTAKE_ARTIFACT_MAX_AGE_MS = 45 * 60 * 1000;
 
 export const OPERATOR_HANDLES = ['cursor-ops', 'cursor-deploy'];
 
@@ -37,11 +41,9 @@ function intakeWantsFullBacklog() {
   const full = String(process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG || '')
     .trim()
     .toLowerCase();
-  if (full === '1' || full === 'true' || full === 'yes') {
-    return true;
-  }
-  // Default Phase-0: WG cross-audit (manifest-only over-counts orphans vs refs plane).
-  return !intakeWantsManifestOnlyBacklog();
+  // Default Phase-0: manifest slice (~1–2s tail). Full cross-audit: AGENTSTACK_MCP_INTAKE_FULL_BACKLOG=1
+  // (see docs/operations/PLATFORM_INTAKE_MCP_POLL.md).
+  return full === '1' || full === 'true' || full === 'yes';
 }
 
 /** Dry-run ingest aligns with intake backlog SoT (full audit unless MANIFEST_ONLY=1). */
@@ -113,13 +115,53 @@ export function platformIntakeInboxBatch(pid = 1) {
  */
 // Orphan panel: work_next expand=orphan_backlog_top3 (default intake tail wg). Skip backlog_summary
 // when orphan_count has been 0 on recent polls; full audit remains SoT when env unset.
-function intakeSkipBacklogSummary() {
+function intakeRecentArtifactOrphanZero() {
+  const opt = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO || '1')
+    .trim()
+    .toLowerCase();
+  if (opt === '0' || opt === 'false' || opt === 'no') return false;
+  if (intakeWantsFullBacklog()) return false;
+  try {
+    const path = join(process.cwd(), 'docs', '_generated', 'bus_intake_latest.json');
+    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    const polled = Date.parse(String(raw.polled_at || ''));
+    if (!Number.isFinite(polled) || Date.now() - polled > INTAKE_ARTIFACT_MAX_AGE_MS) {
+      return false;
+    }
+    const orphan = raw.orphan_backlog?.orphan_count;
+    return orphan === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function intakeTailSkipsBacklogSummary() {
   const v = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY || '').trim().toLowerCase();
+  if (v === '1' || v === 'true' || v === 'yes') return true;
+  return intakeRecentArtifactOrphanZero();
+}
+
+function intakeSkipBacklogSummary() {
+  return intakeTailSkipsBacklogSummary();
+}
+
+/** Optional fourth tail step: dry_run ingest reuses batch backlog stash (flow validation). */
+export function intakeIngestDryRunProbeEnabled() {
+  const v = String(process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE || '')
+    .trim()
+    .toLowerCase();
   return v === '1' || v === 'true' || v === 'yes';
 }
 
-/** W0-5: work_next orphan panel can replace a full backlog_summary when slimming tail latency. */
+/**
+ * W0-5: orphan expand replaces backlog_summary when both run in one batch (stash hit).
+ * When backlog tail is skipped (orphan zero streak), omit expand — otherwise work_next
+ * loads full audit without batch stash (~6–10s tail regression).
+ */
 export function intakeWorkNextParams(pid) {
+  if (intakeSkipBacklogSummary()) {
+    return compactWorkNextParams(pid);
+  }
   return compactWorkNextParams(pid, { expand: ['orphan_backlog_top3'] });
 }
 
@@ -138,6 +180,14 @@ export function platformIntakeTailBatch(pid = 1) {
       params: intakeBacklogSummaryParams(pid),
     });
   }
+  if (intakeIngestDryRunProbeEnabled() && !intakeSkipBacklogSummary()) {
+    steps.push({
+      id: 'ingest_probe',
+      action: 'diagnostics.reports.ingest_orphans',
+      params: ingestOrphansParams(pid),
+      dependsOn: ['reports'],
+    });
+  }
   steps.push({
     id: 'wg',
     action: 'agents.work_next',
@@ -148,6 +198,16 @@ export function platformIntakeTailBatch(pid = 1) {
     options: intakeOptions('mcp-op intake tail'),
     steps,
   };
+}
+
+/** Tail step ids for wire filtering / collectionOk (includes optional ingest_probe). */
+export function intakeTailStepIds() {
+  const ids = ['plan', 'reports'];
+  if (intakeIngestDryRunProbeEnabled()) {
+    ids.push('ingest_probe');
+  }
+  ids.push('wg');
+  return ids;
 }
 
 /** Skip-inbox fast path: whoami + tail in one HTTP (WG batch stamp + one RTT). */

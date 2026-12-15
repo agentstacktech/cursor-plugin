@@ -72,6 +72,18 @@ When a sync batch ends with terminal `discovery.search` (rank_only / closed-loop
 2. Only then `agents.plan_claim` when `action_readiness.can_claim` is true and `blocked_reason` is absent.
 3. If `blocked_reason=no_compatible_agent` and `execution.compatible_agents` has scores — **`agents.ensure_agent`** before `agents.plan_propose` / `repair_plan` (recovery_engine SoT).
 
+## `wire_stub` on plan reads (client honesty)
+
+Phase 0 `npm run mcp:intake` and cheap `agents.plan_get detail=compact` may return task rows with **`wire_stub: true`** — a placeholder when the graph slice is rank-only or the cursor is past the end of a page. **Do not** treat stub rows as real WG nodes for claim or copy.
+
+| Signal | Meaning | Client action |
+|--------|---------|---------------|
+| `tasks[].wire_stub === true` | No hydrated node payload on this lane | Run full eligibility / scoped `plan_get` with `node_id` + `max_depth` before `plan_claim` |
+| `shape.graph_load_skipped` | Contour strip without full blob | Normal on intake; use `agents.work_next` for executable next |
+| `hydrate_contract.mode=rank_only` | Fleet eligibility omitted | Second execute with `include_execution_eligibility=true` (see Rank-only section) |
+
+Server SoT: `shared/work_graph/plan_query.py` · contour: `shared/work_graph/discovery_rank_stub_contour.py`. Tests: `shared/tests/test_plan_query_full_read_honesty.py`.
+
 ## Open community hubs
 
 When `config.membership.join_policy` is `open`, call `projects.join` (or REST `POST /projects/{id}/join`) before the loop, then `auth.switch_project`, **`agents.graph_health`** (`home=project_self`), then `agents.work_next` with `expand: ["instruction_packet"]`. Recipe: `mcp_community_hub_v1`.

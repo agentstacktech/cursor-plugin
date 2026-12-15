@@ -32,7 +32,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [lib/mcpOperatorSession.mjs](lib/mcpOperatorSession.mjs) | `executeBatch` + `executeReadBatch` |
 | [lib/mcpBatchResume.mjs](lib/mcpBatchResume.mjs) | Partial batch resume |
 | [lib/mcpRepairPlan.mjs](lib/mcpRepairPlan.mjs) | repair_plan CAS |
-| [lib/mcpIntakeArtifact.mjs](lib/mcpIntakeArtifact.mjs) | `merged_actionable` artifact fields |
+| [lib/mcpIntakeArtifact.mjs](lib/mcpIntakeArtifact.mjs) | `merged_actionable`; `injectIntakeBacklogRepair` + artifact reuse when tail skips backlog |
 
 ### `lib/` (WG + spine)
 
@@ -77,6 +77,7 @@ mcp-op / mcp-execute CLI
   → plugin-kernel/mcpExecuteHttp (timeout + read JSON bound)
   → POST /mcp tools/call agentstack.execute | agentstack.read
 intake: parseMcpOpArgv → runPhasedIntake → whoami | inbox | tail (sequential HTTP)
+  → optional backlog repair (HTTP or bus_intake_latest reuse) → inject reports step
   → mergeExecuteViews → compactExecuteSummary → printIntakeResult
 platform_tooling operator-mcp resolve → operator_mcp_gene_registry.py (intent → npm + genes)
 ```

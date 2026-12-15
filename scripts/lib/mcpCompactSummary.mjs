@@ -105,7 +105,28 @@ function workNextSummary(data) {
     eligibility_hint:
       data.diagnostics?.eligibility_honesty?.hint ??
       packet.diagnostics?.eligibility_honesty?.hint,
+    operator_note:
+      data.operator_note ??
+      packet.operator_note ??
+      (data.rank_only === true || packet.rank_only === true
+        ? 'rank_only: run work_next detail=full include_execution_eligibility=true before plan_claim'
+        : undefined),
     orphan_backlog_top3: data.expand?.orphan_backlog_top3 ?? data.orphan_backlog_top3,
+  };
+}
+
+function planCleanupPreviewSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const cp = data.cleanup_preview;
+  if (!cp || typeof cp !== 'object') {
+    return pick(data, ['home', 'project_id']);
+  }
+  return {
+    archivable_leaf_total_count: cp.archivable_leaf_total_count,
+    archivable_branch_count: cp.archivable_branch_count,
+    bytes_estimate: cp.bytes_estimate,
+    byte_pressure: cp.byte_pressure,
+    ingest_ready: cp.ingest_ready,
   };
 }
 
@@ -191,10 +212,34 @@ const BY_ACTION = {
     pick(data, ['revision', 'applied', 'proposal_id']),
   'diagnostics.reports.backlog_summary': backlogSummary,
   'diagnostics.reports.ingest_orphans': backlogSummary,
+  'diagnostics.reports.list': (data) => {
+    if (!data || typeof data !== 'object') return { raw: true };
+    const rows = data.reports ?? data.items;
+    if (!Array.isArray(rows)) return pick(data, ['count', 'total']);
+    return {
+      count: data.count ?? rows.length,
+      top: rows.slice(0, 5).map((r) => ({
+        report_id: r.report_id ?? r.id,
+        severity: r.severity,
+        status: r.status,
+      })),
+    };
+  },
   'agents.graph_health': graphHealthSummary,
+  'agents.plan_cleanup_preview': planCleanupPreviewSummary,
   'hosting.git.status': hostingGitSummary,
   'hosting.journal.job_status': (data) =>
     pick(data, ['job_id', 'status', 'target', 'built_from_sha', 'error']),
+  'scheduler.list_tasks': (data) => {
+    if (!data || typeof data !== 'object') return { raw: true };
+    const scope = data.effective_scope;
+    return {
+      count: data.count ?? data.total,
+      readiness: data.readiness,
+      env_uuid: scope?.env_uuid ?? scope?.head_env_uuid,
+      cache_hit: data.cache_meta?.hit === true,
+    };
+  },
 };
 
 function planPatchSummary(data) {
@@ -257,6 +302,13 @@ function collapsedDataSummary(data) {
   if (data.graph_health !== undefined || data.scan_profile === 'graph_health') {
     return { kind: 'agents.graph_health', ...graphHealthSummary(data) };
   }
+  if (Array.isArray(data.reports) && data.count !== undefined) {
+    return {
+      kind: 'diagnostics.reports.list',
+      count: data.count,
+      top_report_ids: data.reports.slice(0, 5).map((r) => r.report_id ?? r.id),
+    };
+  }
   if (data.dry_run === true && Array.isArray(data.candidates) && data.apply_action) {
     return {
       kind: 'diagnostics.reconcile_resolved',
@@ -268,6 +320,46 @@ function collapsedDataSummary(data) {
   return { keys: Object.keys(data).slice(0, 16) };
 }
 
+function batchAllStepsSucceeded(steps) {
+  return (
+    Array.isArray(steps) &&
+    steps.length > 0 &&
+    steps.every(
+      (s) =>
+        String(s?.status || '').toLowerCase() === 'success' ||
+        s?.ok === true ||
+        s?.success === true,
+    )
+  );
+}
+
+/** Intake tail: WG step may set batch partial_success while every step succeeded. */
+export function batchHonestPartial(executeResponse, steps) {
+  if (!executeResponse?.partial_success) return false;
+  if (!batchAllStepsSucceeded(steps)) return false;
+  const failedIds = executeResponse?.failed_step_ids;
+  if (Array.isArray(failedIds) && failedIds.length > 0) return false;
+  const failedIdx = executeResponse?.failed_step_index;
+  if (failedIdx !== undefined && failedIdx !== null && Number(failedIdx) >= 0) {
+    return false;
+  }
+  return true;
+}
+
+/** WG terminal/blocked polls keep root ok=true with partial_success — not operator failures. */
+function workGraphHonestPartial(executeResponse) {
+  if (executeResponse?.ok !== true) return false;
+  if (!executeResponse?.partial_success) return false;
+  const data = executeResponse?.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  return (
+    data.state !== undefined ||
+    data.packet != null ||
+    data.termination_kind != null ||
+    data.recovery != null
+  );
+}
+
 /**
  * @param {object} executeResponse — full execute envelope
  * @param {{ full?: boolean }} opts
@@ -275,10 +367,12 @@ function collapsedDataSummary(data) {
 export function compactExecuteSummary(executeResponse, opts = {}) {
   if (opts.full) return executeResponse;
   const steps = executeResponse?.data?.steps ?? executeResponse?.steps ?? [];
+  const wgPartial = workGraphHonestPartial(executeResponse);
+  const intakePartial = batchHonestPartial(executeResponse, steps);
   const envelopeOk =
-    executeResponse?.ok !== false &&
+    (executeResponse?.ok !== false || intakePartial) &&
     executeResponse?.success !== false &&
-    !executeResponse?.partial_success;
+    (!executeResponse?.partial_success || wgPartial || intakePartial);
 
   if (!steps || steps.length === 0) {
     if (envelopeOk) {
@@ -286,8 +380,15 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
       if (data && typeof data === 'object' && !Array.isArray(data.steps)) {
         return {
           ok: true,
+          ...(wgPartial ? { partial_success: true } : {}),
           collapsed: true,
           summary: collapsedDataSummary(data),
+          ...(wgPartial && executeResponse?.recovery_hint
+            ? { recovery_hint: executeResponse.recovery_hint }
+            : {}),
+          ...(wgPartial && data.termination_kind
+            ? { termination_kind: data.termination_kind }
+            : {}),
         };
       }
       const single =
@@ -307,6 +408,19 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
       }
       if (Object.keys(hoisted).length > 0) {
         return { ok: true, collapsed: true, summary: { kind: 'diagnostics.backlog', ...hoisted } };
+      }
+    }
+    if (wgPartial) {
+      const data = executeResponse?.data;
+      if (data && typeof data === 'object') {
+        return {
+          ok: true,
+          partial_success: true,
+          collapsed: true,
+          summary: collapsedDataSummary(data),
+          recovery_hint: executeResponse?.recovery_hint,
+          termination_kind: data.termination_kind,
+        };
       }
     }
     const rootErr = executeResponse?.error;
@@ -344,10 +458,7 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
     return row;
   }
 
-  const ok =
-    envelopeOk &&
-    steps.length > 0 &&
-    steps.every((s) => String(s?.status || '').toLowerCase() === 'success');
+  const ok = batchAllStepsSucceeded(steps) && (envelopeOk || intakePartial);
 
   const compactSteps = steps.map((step) => {
     const base = {
@@ -374,6 +485,16 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
   });
 
   const failedMeta = extractFailedStepMeta(executeResponse);
+  const batchSummary =
+    executeResponse?.summary ??
+    executeResponse?.data?.summary ??
+    (compactSteps.length > 0
+      ? {
+          total: compactSteps.length,
+          succeeded: compactSteps.filter((s) => s.ok).length,
+          failed: compactSteps.filter((s) => !s.ok).length,
+        }
+      : undefined);
   return {
     ok,
     partial_success: executeResponse?.partial_success,
@@ -383,6 +504,7 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
       executeResponse?.failed_step_action ?? failedMeta.failed_step_action,
     failed_step_ids: failedMeta.failed_step_ids,
     recovery_hint: failedMeta.recovery_hint,
+    summary: batchSummary,
     steps: compactSteps,
   };
 }

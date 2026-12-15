@@ -59,3 +59,25 @@ test('rejects partial or structurally incomplete batches', () => {
   );
   assert.equal(batchCompleted({ steps: [{ id: 'whoami', status: 'success' }] }), false);
 });
+
+test('accepts honest partial_success when inbox complete and steps succeeded', () => {
+  assert.equal(
+    batchCompleted({
+      ok: true,
+      partial_success: true,
+      steps: [
+        { id: 'whoami', action: 'bots.bus.whoami', status: 'success' },
+        {
+          id: 'inbox',
+          action: 'bots.bus.inbox_operator_intake',
+          status: 'success',
+          result: {
+            data: { poll_status: 'complete', unacked_inbound_count_complete: true },
+          },
+        },
+        { id: 'wg', action: 'agents.work_next', status: 'success' },
+      ],
+    }),
+    true,
+  );
+});

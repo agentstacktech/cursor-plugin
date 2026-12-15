@@ -8,11 +8,25 @@ import { pickHoistedBacklogFields } from './mcpWireHoistKeys.mjs';
  * @param {object | null | undefined} out
  * @returns {object | null | undefined}
  */
+function batchStepsFromEnvelope(out) {
+  const dataSteps = out?.data?.steps;
+  if (Array.isArray(dataSteps) && dataSteps.length > 0) return dataSteps;
+  const rootSteps = out?.steps;
+  if (Array.isArray(rootSteps) && rootSteps.length > 0) return rootSteps;
+  return [];
+}
+
 export function normalizeSingleExecuteEnvelope(out) {
   if (!out || typeof out !== 'object') return out;
 
+  const batchSteps = batchStepsFromEnvelope(out);
+  const isMultiStepBatch = batchSteps.length > 1;
+
   const rootData = out.data;
   if (rootData && typeof rootData === 'object' && !Array.isArray(rootData)) {
+    if (isMultiStepBatch && Array.isArray(rootData.steps) && rootData.steps.length > 1) {
+      return out;
+    }
     if (
       rootData.data &&
       typeof rootData.data === 'object' &&
@@ -25,6 +39,10 @@ export function normalizeSingleExecuteEnvelope(out) {
   }
 
   if (rootData !== null && rootData !== undefined) return out;
+
+  if (isMultiStepBatch) {
+    return { ...out, data: { steps: batchSteps } };
+  }
 
   const hoisted = pickHoistedBacklogFields(out);
   if (Object.keys(hoisted).length > 0) {

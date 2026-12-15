@@ -2,12 +2,113 @@
  * VPS bus_intake_latest.json merged_actionable parity.
  * @see deploy/vps/scripts/_bus_intake_batch.py assemble_bus_intake_snapshot
  */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { compactExecuteSummary, stepResultData } from './mcpCompactSummary.mjs';
 import { pickHoistedBacklogFields } from './mcpWireHoistKeys.mjs';
 import {
   planRevisionFromIntakeResponse,
   responseSteps,
 } from './mcpIntakePhased.mjs';
+import { intakeTailSkipsBacklogSummary } from './mcpOpPresets.mjs';
+
+const INTAKE_ARTIFACT_MAX_AGE_MS = 45 * 60 * 1000;
+const _libDir = dirname(fileURLToPath(import.meta.url));
+/** Repo-root artifact (same path as mcp-op DEFAULT_MCP_INTAKE_ARTIFACT). */
+export const INTAKE_ARTIFACT_PATH = join(
+  _libDir,
+  '..',
+  '..',
+  '..',
+  '..',
+  'docs',
+  '_generated',
+  'bus_intake_latest.json',
+);
+
+/** Reuse last good backlog metrics when tail omitted backlog_summary (avoids duplicate HTTP). */
+export function readRecentArtifactBacklogMetrics(projectId, planRevision = 0) {
+  try {
+    const raw = JSON.parse(readFileSync(INTAKE_ARTIFACT_PATH, 'utf8'));
+    if (!raw?.ok || Number(raw.project_id) !== Number(projectId)) return null;
+    const polled = Date.parse(String(raw.polled_at || ''));
+    if (!Number.isFinite(polled) || Date.now() - polled > INTAKE_ARTIFACT_MAX_AGE_MS) {
+      return null;
+    }
+    const rev = Number(raw.graph_revision ?? raw.plan_revision ?? 0);
+    if (planRevision > 0 && rev > 0 && rev !== planRevision) return null;
+    const ob = raw.orphan_backlog;
+    if (
+      !ob ||
+      ob.orphan_count_source === 'missing' ||
+      ob.orphan_count_source === 'skip_orphan_zero'
+    ) {
+      return null;
+    }
+    if (ob.orphan_count === undefined || ob.orphan_count === null) return null;
+    const wire =
+      extractBacklogMetricsFromExecute(raw.execute ?? raw) ??
+      extractBacklogMetricsFromExecute(raw);
+    const orphan_count_source =
+      ob.orphan_count_source === 'backlog_summary' && wire?.orphan_count_source
+        ? wire.orphan_count_source
+        : ob.orphan_count_source ?? wire?.orphan_count_source ?? 'manifest_only';
+    const open_count = ob.open_count ?? wire?.open_count;
+    if (open_count == null) return null;
+    return {
+      orphan_count: ob.orphan_count,
+      orphan_ingestable_count: ob.orphan_ingestable_count ?? wire?.orphan_ingestable_count ?? 0,
+      orphan_count_source,
+      open_count,
+      open_count_audited: ob.open_count_audited ?? wire?.open_count_audited,
+      graph_revision: rev || planRevision || wire?.graph_revision || undefined,
+      cache_hit: true,
+      intake_backlog_artifact_reuse: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Carry open_queue counts on skip-tail polls without injectIntakeBacklogRepair HTTP. */
+export function readRecentArtifactOpenCounts(projectId, planRevision = 0) {
+  try {
+    const raw = JSON.parse(readFileSync(INTAKE_ARTIFACT_PATH, 'utf8'));
+    if (!raw?.ok || Number(raw.project_id) !== Number(projectId)) return null;
+    const polled = Date.parse(String(raw.polled_at || ''));
+    if (!Number.isFinite(polled) || Date.now() - polled > INTAKE_ARTIFACT_MAX_AGE_MS) {
+      return null;
+    }
+    const rev = Number(raw.graph_revision ?? raw.plan_revision ?? 0);
+    if (planRevision > 0 && rev > 0 && rev !== planRevision) return null;
+    const open_count = raw.orphan_backlog?.open_count;
+    if (open_count === undefined || open_count === null) return null;
+    return {
+      open_count,
+      open_count_audited: raw.orphan_backlog?.open_count_audited,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function repairViewFromArtifactMetrics(metrics) {
+  const hoists = pickHoistedBacklogFields(metrics);
+  return {
+    ok: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        intake_backlog_repair: true,
+        ...hoists,
+        result: { ok: true, data: metrics },
+      },
+    ],
+  };
+}
 
 function revisionFromStep(step) {
   if (!step) return { plan_revision: null, graph_revision: null };
@@ -18,22 +119,52 @@ function revisionFromStep(step) {
   return { plan_revision: n, graph_revision: n };
 }
 
-function orphanCountFromWorkNext(view) {
+function workNextOrphanPanel(view) {
   const steps = responseSteps(view);
   const wn = steps.find((s) => s?.action === 'agents.work_next');
   if (!wn) return null;
   const data = stepResultData(wn);
   const payload = data?.data ?? data;
-  const panel = payload?.orphan_backlog_panel;
+  if (!payload || typeof payload !== 'object') return null;
+  const panel = payload.orphan_backlog_panel || payload.orphan_backlog_top3;
+  return panel && typeof panel === 'object' ? panel : null;
+}
+
+function orphanCountFromWorkNext(view) {
+  const panel = workNextOrphanPanel(view);
   if (panel && Number.isFinite(Number(panel.orphan_count))) {
     return Number(panel.orphan_count);
   }
-  const limits = payload?.graph_limits;
   return null;
+}
+
+function orphanIngestableIdsFromWorkNext(view) {
+  const panel = workNextOrphanPanel(view);
+  if (!panel || !Array.isArray(panel.items)) return [];
+  const ids = [];
+  for (const row of panel.items) {
+    const rid = String(row?.report_id || '').trim();
+    if (rid) ids.push(rid);
+  }
+  return ids;
 }
 
 function backlogFromView(view) {
   const steps = responseSteps(view);
+  if (intakeTailSkipsBacklogSummary()) {
+    const hasReports = steps.some(
+      (s) => s?.action === 'diagnostics.reports.backlog_summary',
+    );
+    if (!hasReports) {
+      return {
+        orphan_count: null,
+        top: [],
+        suggested_ids: [],
+        ingestable_ids: [],
+        orphan_count_source: 'missing',
+      };
+    }
+  }
   const envelopeHoist = pickHoistedBacklogFields(
     view,
     view?.tail_execute,
@@ -46,6 +177,7 @@ function backlogFromView(view) {
     reportsStepHoists.orphan_count !== undefined &&
     reportsStepHoists.orphan_count !== null
   ) {
+    const payload = stepResultData(step);
     return {
       orphan_count: Number(reportsStepHoists.orphan_count),
       orphan_ingestable_count:
@@ -55,11 +187,25 @@ function backlogFromView(view) {
       top: [],
       suggested_ids: [],
       ingestable_ids: [],
-      orphan_count_source: 'backlog_summary',
-      open_count: reportsStepHoists.open_count,
+      orphan_count_source:
+        reportsStepHoists.orphan_count_source ??
+        payload?.orphan_count_source ??
+        'backlog_summary',
+      open_count: reportsStepHoists.open_count ?? payload?.open_count,
+      open_count_audited:
+        reportsStepHoists.open_count_audited ?? payload?.open_count_audited,
     };
   }
   if (!step) {
+    if (intakeTailSkipsBacklogSummary()) {
+      return {
+        orphan_count: null,
+        top: [],
+        suggested_ids: [],
+        ingestable_ids: [],
+        orphan_count_source: 'missing',
+      };
+    }
     const wnOrphans = orphanCountFromWorkNext(view);
     return {
       orphan_count: wnOrphans ?? 0,
@@ -209,7 +355,7 @@ export function buildIntakeArtifactFields(view, projectId) {
         ? 'backlog_summary_refresh'
         : 'work_next';
   const pending = pendingInboxFromView(view);
-  const actionIds =
+  let actionIds =
     ingestableN != null &&
     Number(ingestableN) > 0 &&
     backlog.ingestable_ids?.length
@@ -217,16 +363,48 @@ export function buildIntakeArtifactFields(view, projectId) {
       : ingestableN === 0 && orphanN != null && Number(orphanN) > 0
         ? []
         : backlog.suggested_ids;
+  if (
+    ingestableN != null &&
+    Number(ingestableN) > 0 &&
+    (!actionIds || actionIds.length === 0)
+  ) {
+    const fromWn = orphanIngestableIdsFromWorkNext(view);
+    if (fromWn.length) actionIds = fromWn;
+  }
+  const tailSkipsBacklog = intakeTailSkipsBacklogSummary();
+  const wireBacklog = extractBacklogMetricsFromExecute(view);
+  let openCount = backlog.open_count ?? wireBacklog?.open_count;
+  let openCountAudited =
+    backlog.open_count_audited ?? wireBacklog?.open_count_audited;
+  let intakeOpenCountCarried = false;
+  if (tailSkipsBacklog && openCount == null) {
+    const carried = readRecentArtifactOpenCounts(projectId, planRevN);
+    if (carried) {
+      openCount = carried.open_count;
+      openCountAudited = carried.open_count_audited ?? openCountAudited;
+      intakeOpenCountCarried = true;
+    }
+  }
   return {
     project_id: projectId,
     plan_revision: wgRev.plan_revision ?? planRev.plan_revision,
     graph_revision: wgRev.graph_revision ?? planRev.graph_revision,
     plan_revision_at_intake: planRevisionAtIntake,
+    intake_tail_backlog_skipped: tailSkipsBacklog,
+    ...(tailSkipsBacklog
+      ? {
+          intake_tail_note:
+            'backlog_summary omitted; work_next without orphan expand — run AGENTSTACK_MCP_INTAKE_FULL_BACKLOG=1 for full audit',
+          ...(intakeOpenCountCarried ? { intake_open_count_carried: true } : {}),
+        }
+      : {}),
     orphan_backlog: {
       orphan_count: backlog.orphan_count,
       orphan_ingestable_count: backlog.orphan_ingestable_count ?? null,
       top: backlog.top,
       orphan_count_source: backlog.orphan_count_source,
+      ...(openCount != null ? { open_count: openCount } : {}),
+      ...(openCountAudited != null ? { open_count_audited: openCountAudited } : {}),
       ...(backlog.orphan_count_work_next != null
         ? { orphan_count_work_next: backlog.orphan_count_work_next }
         : {}),
@@ -255,18 +433,24 @@ export function intakeBacklogMetricsMissing(view) {
   const reportsStep = steps.find(
     (s) => s?.action === 'diagnostics.reports.backlog_summary',
   );
+  if (intakeTailSkipsBacklogSummary() && !reportsStep) {
+    return true;
+  }
   if (reportsStep && pickHoistedBacklogFields(reportsStep).orphan_count !== undefined) {
+    const payload = stepResultData(reportsStep);
+    const open =
+      pickHoistedBacklogFields(reportsStep).open_count ?? payload?.open_count;
+    if (open != null) return false;
+    if (intakeTailSkipsBacklogSummary()) return true;
     return false;
   }
   const wnOrphans = orphanCountFromWorkNext(view);
-  if (wnOrphans != null) {
+  if (wnOrphans != null && reportsStep) {
     const reportsFailed =
-      reportsStep &&
       String(reportsStep.status || '').toLowerCase() !== 'success';
     const reportsThin =
-      reportsStep &&
       pickHoistedBacklogFields(reportsStep).orphan_count === undefined;
-    if (!reportsStep || reportsFailed || reportsThin) {
+    if (reportsFailed || reportsThin) {
       return false;
     }
   }
@@ -302,6 +486,37 @@ export function extractBacklogMetricsFromExecute(view) {
     : null;
   if (stepRow?.summary) return stepRow.summary;
   return null;
+}
+
+/** Insert or patch reports step after a repair execute (tail may omit backlog_summary). */
+export function injectIntakeBacklogRepair(view, repairView) {
+  const metrics = extractBacklogMetricsFromExecute(repairView);
+  if (metrics == null || metrics.orphan_count === undefined) return view;
+  const steps = responseSteps(view);
+  const hasReports = steps.some(
+    (s) =>
+      s?.id === 'reports' || s?.action === 'diagnostics.reports.backlog_summary',
+  );
+  if (hasReports) {
+    return patchIntakeViewWithBacklogRepair(view, repairView);
+  }
+  const hoists = pickHoistedBacklogFields(metrics);
+  const synthetic = {
+    id: 'reports',
+    action: 'diagnostics.reports.backlog_summary',
+    status: 'success',
+    ok: true,
+    success: true,
+    intake_backlog_repair: true,
+    ...hoists,
+    result: { ok: true, data: metrics },
+  };
+  const nextSteps = [...steps, synthetic];
+  if (Array.isArray(view?.steps)) return { ...view, steps: nextSteps };
+  if (Array.isArray(view?.data?.steps)) {
+    return { ...view, data: { ...view.data, steps: nextSteps } };
+  }
+  return { ...view, steps: nextSteps };
 }
 
 /** Merge repair metrics onto the reports step in a merged intake view. */

@@ -15,11 +15,16 @@ const REPORT_IDS_FILE = [
 function parseReportIdsParam(params) {
   const raw = params.report_ids ?? params.report_id_list;
   if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
-  if (typeof raw === 'string' && raw.includes(',')) {
-    return raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+  if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (!text) return null;
+    if (text.includes(',')) {
+      return text
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return [text];
   }
   return null;
 }
@@ -66,11 +71,14 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
     throw Object.assign(new Error('summary= required for all reports'), { code: 'EARGS' });
   }
   const status = String(params.status || 'resolved');
-  return ids.map((report_id, i) => ({
-    id: `report-${i}`,
+  const capped = ids.slice(0, 50);
+  const pid = Number(projectId);
+  // One step per report_id — same MCP batch HTTP call, works on prod before report_ids[] schema ships.
+  return capped.map((report_id, index) => ({
+    id: capped.length === 1 ? 'report-resolve' : `report-resolve-${index + 1}`,
     action: 'diagnostics.report_update',
     params: {
-      project_id: Number(projectId),
+      project_id: pid,
       report_id,
       status,
       summary,

@@ -29,7 +29,10 @@ import {
   singleActionBatch,
 } from './lib/mcpOpBatch.mjs';
 import { pollMcpJobUntilTerminal } from './lib/mcpJobWait.mjs';
-import { executeRawFailedWithPlanRevisionConflict } from './lib/mcpWgCasRetry.mjs';
+import {
+  executeRawFailedWithPlanRevisionConflict,
+  runPlanPatchBatchWithCasRetry,
+} from './lib/mcpWgCasRetry.mjs';
 import {
   safeCycleBatch,
   tenantCycleParamsFromTail,
@@ -118,7 +121,7 @@ Commands:
   wg-operator-close       operator_complete (node_id= evidence= [from_status=] [heal_stuck=true])
   wg-operator-close-many  same ops for many leaves (node_ids=a,b evidence= [from_status=ready])
   report-resolve      diagnostics.report_update (report_id= summary=)
-  report-resolve-many report_ids= or --report-ids-file + summary= (sequential HTTP)
+  report-resolve-many report_ids= or --report-ids-file + summary= (one MCP execute batch; per-report diagnostics.report_update steps)
   wg-body             plan_get detail=body node_id=… max_depth=0
   plan-execute        agents.plan_execute (plan_execute_mode)
   repair-plan         propose+apply repair_plan node_id=…
@@ -150,6 +153,7 @@ Options:
   --tail-reports-only intake only: backlog_summary (no plan_get/work_next — use when WG gated)
   --break-lock        intake only: remove stale single-flight lock if expired
   --manifest-only     intake only: manifest denorm backlog (orphan probe; not full WG audit SoT)
+  --ingest-probe      intake only: dry_run ingest_orphans after reports (batch_stash flow check)
   --skip-backlog-summary intake only: omit backlog_summary (orphan panel via work_next expand)
   --through=gates|diff|promote  safe-cycle stop point
   --promote           safe-cycle: allow promote step (G0 gate reminder on stderr)
@@ -180,6 +184,7 @@ async function runIntake(pid, {
   breakLockCli,
   manifestOnlyCli,
   skipBacklogSummaryCli,
+  ingestProbeCli,
 }) {
   setIntakeStdoutMirror(true);
   phaseLog(`intake: cli invoked (progress file: ${opProgressLogPath()})`);
@@ -197,6 +202,9 @@ async function runIntake(pid, {
   }
   if (skipBacklogSummaryCli) {
     process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
+  }
+  if (ingestProbeCli) {
+    process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE = '1';
   }
   const result = await runPhasedIntake(pid, {
     full,
@@ -228,6 +236,7 @@ async function main() {
     breakLockCli,
     manifestOnlyCli,
     skipBacklogSummaryCli,
+    ingestProbeCli,
     throughSafeCycle,
     allowPromote,
     resumeFile,
@@ -250,6 +259,7 @@ async function main() {
         breakLockCli,
         manifestOnlyCli,
         skipBacklogSummaryCli,
+        ingestProbeCli,
       });
       return;
     case 'work-next': {
@@ -349,11 +359,20 @@ async function main() {
       break;
     }
     case 'wg-operator-close': {
-      let closeParams;
+      const prefetchStatus = !tail.some((a) => a.startsWith('from_status='));
       try {
-        closeParams = await planOperatorCloseParamsFromTail(projectId, tail, {
-          prefetchStatus: !tail.some((a) => a.startsWith('from_status=')),
-        });
+        const patchResult = await runPlanPatchBatchWithCasRetry(
+          async () => {
+            const closeParams = await planOperatorCloseParamsFromTail(projectId, tail, {
+              prefetchStatus,
+            });
+            return resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close');
+          },
+          runSingleBatch,
+          { full, phaseLog, label: 'wg-operator-close' },
+        );
+        emitOpResult(patchResult.compact);
+        return;
       } catch (err) {
         if (err?.code === 'EARGS') {
           console.error(
@@ -363,13 +382,32 @@ async function main() {
         }
         throw err;
       }
-      batch = resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close');
-      break;
     }
     case 'wg-operator-close-many': {
-      let closeParams;
       try {
-        closeParams = await planOperatorCloseManyParamsFromTail(projectId, tail);
+        const patchResult = await runPlanPatchBatchWithCasRetry(
+          async () => {
+            const closeParams = await planOperatorCloseManyParamsFromTail(projectId, tail);
+            const { ops, ...rest } = closeParams;
+            if (Array.isArray(ops) && ops.length <= PLAN_PATCH_MAX_OPS) {
+              return resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close-many');
+            }
+            const ids = parseNodeIdsParam(rest);
+            const evidence =
+              rest.evidence ?? rest.completion_note ?? rest.gate_evidence ?? '';
+            const fromStatus = rest.from_status ?? rest.status ?? 'ready';
+            const chunks = chunkNodeIdsForOperatorClose(ids).map((idChunk) =>
+              buildOperatorCloseOpsForIds(idChunk, evidence, { fromStatus }),
+            );
+            return wgPlanPatchOpsChunksBatch(projectId, chunks, {
+              goal: 'mcp-op wg-operator-close-many',
+            });
+          },
+          runSingleBatch,
+          { full, phaseLog, label: 'wg-operator-close-many' },
+        );
+        emitOpResult(patchResult.compact);
+        return;
       } catch (err) {
         if (err?.code === 'EARGS') {
           console.error(
@@ -379,27 +417,19 @@ async function main() {
         }
         throw err;
       }
-      const { ops, ...rest } = closeParams;
-      if (Array.isArray(ops) && ops.length <= PLAN_PATCH_MAX_OPS) {
-        batch = resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close-many');
-      } else {
-        const ids = parseNodeIdsParam(rest);
-        const evidence =
-          rest.evidence ?? rest.completion_note ?? rest.gate_evidence ?? '';
-        const fromStatus = rest.from_status ?? rest.status ?? 'ready';
-        const chunks = chunkNodeIdsForOperatorClose(ids).map((idChunk) =>
-          buildOperatorCloseOpsForIds(idChunk, evidence, { fromStatus }),
-        );
-        batch = wgPlanPatchOpsChunksBatch(projectId, chunks, {
-          goal: 'mcp-op wg-operator-close-many',
-        });
-      }
-      break;
     }
     case 'wg-set-status': {
-      let patchParams;
       try {
-        patchParams = await wgSetStatusParamsFromTail(projectId, tail);
+        const patchResult = await runPlanPatchBatchWithCasRetry(
+          async () => {
+            const patchParams = await wgSetStatusParamsFromTail(projectId, tail);
+            return resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-set-status');
+          },
+          runSingleBatch,
+          { full, phaseLog, label: 'wg-set-status' },
+        );
+        emitOpResult(patchResult.compact);
+        return;
       } catch (err) {
         if (err?.code === 'EARGS') {
           console.error(err.message);
@@ -407,8 +437,6 @@ async function main() {
         }
         throw err;
       }
-      batch = resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-set-status');
-      break;
     }
     case 'wg-unblock': {
       let patchParams;
@@ -461,16 +489,27 @@ async function main() {
         }
         throw err;
       }
-      const multiBatch = {
-        context: { project_id: projectId },
-        options: { stopOnError: true, goal: 'mcp-op report-resolve-many' },
-        steps,
-      };
-      const { compact } = await runSequentialBatch(multiBatch, {
-        full,
-        onStep: (step) => phaseLog(`report: ${step.params?.report_id || step.id} …`),
-      });
-      emitOpResult(compact);
+      let lastCompact = null;
+      for (const step of steps) {
+        const batch = {
+          context: { project_id: projectId },
+          options: { stopOnError: true, goal: 'mcp-op report-resolve-many' },
+          steps: [step],
+        };
+        const { compact } = await runSingleBatch(batch, { full });
+        if (!compact?.ok) {
+          emitOpResult(compact);
+          return;
+        }
+        lastCompact = compact;
+      }
+      emitOpResult(
+        lastCompact ?? {
+          ok: true,
+          collapsed: true,
+          summary: { keys: ['count'], count: 0 },
+        },
+      );
       return;
     }
     case 'wg-patch':
@@ -649,7 +688,8 @@ async function main() {
       break;
     }
     case 'ingest-orphans': {
-      const io = paramsFromTail(projectId, tail);
+      const { ingestOrphansParams } = await import('./lib/mcpOpPresets.mjs');
+      const io = { ...ingestOrphansParams(projectId), ...paramsFromTail(projectId, tail) };
       if (io.dry_run === undefined) io.dry_run = true;
       const { stampIntakeMutateSemantic } = await import('./lib/mcpIntakeSemanticAnchor.mjs');
       batch = stampIntakeMutateSemantic(

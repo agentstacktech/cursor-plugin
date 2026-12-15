@@ -6,8 +6,11 @@
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { batchCompleted } from './mcpIntakeContract.mjs';
-import { compactExecuteSummary } from './mcpCompactSummary.mjs';
+import {
+  batchCompleted,
+  intakeInboxComplete,
+} from './mcpIntakeContract.mjs';
+import { batchHonestPartial, compactExecuteSummary } from './mcpCompactSummary.mjs';
 import { executeBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
 import {
@@ -20,11 +23,15 @@ import {
   platformInboxFallbackBatch,
   platformIntakeInboxBatch,
   intakeBacklogSummaryParams,
+  ingestOrphansParams,
+  intakeIngestDryRunProbeEnabled,
+  intakeTailStepIds,
   platformIntakeTailBatch,
   platformIntakeWhoamiBatch,
   platformIntakeWhoamiInboxBatch,
   platformIntakeWhoamiInboxTailBatch,
   platformIntakeWhoamiTailBatch,
+  intakeTailSkipsBacklogSummary,
 } from './mcpOpPresets.mjs';
 import { heavyOperatorTimeoutMs } from './mcpOpTimeout.mjs';
 
@@ -50,7 +57,9 @@ import {
 import {
   buildIntakeArtifactFields,
   intakeBacklogMetricsMissing,
-  patchIntakeViewWithBacklogRepair,
+  injectIntakeBacklogRepair,
+  readRecentArtifactBacklogMetrics,
+  repairViewFromArtifactMetrics,
 } from './mcpIntakeArtifact.mjs';
 import { emitOpProgress } from './mcpOpProgress.mjs';
 
@@ -247,10 +256,10 @@ export function intakeSequentialBudgetMs() {
       : intakeSplitWhoamiInbox()
         ? whoami + inboxT
         : Math.max(whoami, inboxT);
-  const tail =
-    intakeStepTimeoutMs('plan') +
-    intakeStepTimeoutMs('reports') +
-    intakeStepTimeoutMs('wg');
+  const tail = intakeTailStepIds().reduce(
+    (sum, id) => sum + intakeStepTimeoutMs(id),
+    0,
+  );
   return head + tail;
 }
 
@@ -316,6 +325,7 @@ const TAIL_STEP_TIMEOUT_DEFAULTS = {
   whoami: 30_000,
   plan: 45_000,
   reports: 45_000,
+  ingest_probe: 90_000,
   wg: 60_000,
 };
 
@@ -343,11 +353,11 @@ export function intakeTailHandoffTimeoutMs() {
   if (Number.isFinite(env) && env > 0) {
     return Math.max(30_000, env);
   }
-  return Math.max(
-    intakeStepTimeoutMs('plan'),
-    intakeStepTimeoutMs('reports'),
-    intakeStepTimeoutMs('wg'),
-  );
+  return Math.max(...intakeTailStepIds().map((id) => intakeStepTimeoutMs(id)));
+}
+
+function isIntakeTailWireStep(step) {
+  return intakeTailStepIds().includes(String(step?.id || ''));
 }
 
 /** @deprecated use intakeStepTimeoutMs */
@@ -660,6 +670,19 @@ async function runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts = {}) {
     },
     httpOpts,
   );
+  const tailViews = [planRes, reportsRes];
+  if (intakeIngestDryRunProbeEnabled()) {
+    const ingestRes = await executeIntakeTailStep(
+      pid,
+      {
+        id: 'ingest_probe',
+        action: 'diagnostics.reports.ingest_orphans',
+        params: ingestOrphansParams(pid),
+      },
+      httpOpts,
+    );
+    tailViews.push(ingestRes);
+  }
   const wgRes = await executeIntakeTailStep(
     pid,
     {
@@ -671,7 +694,8 @@ async function runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts = {}) {
     },
     httpOpts,
   );
-  return mergeExecuteViews([planRes, reportsRes, wgRes]);
+  tailViews.push(wgRes);
+  return mergeExecuteViews(tailViews);
 }
 
 export function intakeCollectionOk(merged, { fallback, skipInbox, tailReportsOnly }) {
@@ -691,9 +715,17 @@ export function intakeCollectionOk(merged, { fallback, skipInbox, tailReportsOnl
   }
   if (skipInbox) {
     const steps = responseSteps(merged);
-    return ['plan', 'reports', 'wg'].every(
+    return intakeTailStepIds().every(
       (id) => steps.find((s) => s?.id === id)?.status === 'success',
     );
+  }
+  const steps = responseSteps(merged);
+  if (
+    batchHonestPartial(merged, steps) &&
+    intakeInboxComplete(merged) &&
+    !intakeBacklogMetricsMissing(merged)
+  ) {
+    return true;
   }
   return batchCompleted(merged);
 }
@@ -837,14 +869,13 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
           const steps = responseSteps(combined);
           const isWhoamiStep = (s) =>
             s?.id === 'whoami' || s?.action === 'bots.bus.whoami';
-          const isTailStep = (s) => ['plan', 'reports', 'wg'].includes(String(s?.id || ''));
           whoami = {
             ...combined,
             steps: steps.filter(isWhoamiStep),
           };
           tailPreloaded = {
             ...combined,
-            steps: steps.filter(isTailStep),
+            steps: steps.filter(isIntakeTailWireStep),
           };
           timings.whoami_ms = 0;
           timings.tail_ms = Date.now() - tCombined;
@@ -900,7 +931,6 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
         s?.id === 'whoami' || s?.action === 'bots.bus.whoami';
       const isInboxStep = (s) =>
         s?.id === 'inbox' || s?.action === 'bots.bus.inbox_operator_intake';
-      const isTailStep = (s) => ['plan', 'reports', 'wg'].includes(String(s?.id || ''));
       if (intakeSingleHttpTail) {
         phaseLog('intake: whoami+inbox+tail (single HTTP) …');
         const tCombined = Date.now();
@@ -917,7 +947,7 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
             const fb = await runInboxPhase(pid, httpOpts);
             fallback = fb.fallback;
           }
-          tailPreloaded = { ...combined, steps: steps.filter(isTailStep) };
+          tailPreloaded = { ...combined, steps: steps.filter(isIntakeTailWireStep) };
           timings.whoami_ms = 0;
           timings.inbox_ms = 0;
           timings.tail_ms = Date.now() - tCombined;
@@ -1008,36 +1038,45 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
     if (!tailPreloaded) {
       timings.tail_ms = Date.now() - tTail;
     }
-    const raw = mergeExecuteViews([whoami, inbox, tail].filter(Boolean));
-    const mergedForOk = mergeExecuteViews(
+    let mergedView = mergeExecuteViews(
       fallback ? [whoami, fallback, tail] : [whoami, inbox, tail].filter(Boolean),
     );
-    const tailReportsOnly = intakeTailReportsOnlyEnabled();
-    const collectionOk = intakeCollectionOk(mergedForOk, {
-      fallback,
-      skipInbox: inboxSkipped,
-      tailReportsOnly,
-    });
-    if (writeArtifact && out) {
-      let viewForArtifact = fallback ? mergeExecuteViews([whoami, fallback, tail]) : raw;
-      if (intakeBacklogRepairEnabled() && intakeBacklogMetricsMissing(viewForArtifact)) {
+    if (intakeBacklogRepairEnabled() && intakeBacklogMetricsMissing(mergedView)) {
+      const planRev = planRevisionFromIntakeResponse(mergedView);
+      let repair = null;
+      if (intakeTailSkipsBacklogSummary()) {
+        const cached = readRecentArtifactBacklogMetrics(pid, planRev);
+        if (cached) {
+          phaseLog('intake: backlog repair from recent artifact (skip HTTP) …');
+          repair = repairViewFromArtifactMetrics(cached);
+        }
+      }
+      if (!repair) {
         phaseLog('intake: backlog metrics missing on wire — repair fetch …');
-        const planRev = planRevisionFromIntakeResponse(viewForArtifact);
-        const repair = await executeIntakeTailStep(
+        repair = await executeIntakeTailStep(
           pid,
           {
             id: 'reports',
             action: 'diagnostics.reports.backlog_summary',
             params: intakeBacklogSummaryParams(pid, {
-              force_refresh: true,
+              force_refresh: false,
               ...(planRev > 0 ? { plan_revision: planRev } : {}),
             }),
           },
           httpOpts,
         );
-        viewForArtifact = patchIntakeViewWithBacklogRepair(viewForArtifact, repair);
       }
-      const artifactExtra = buildIntakeArtifactFields(viewForArtifact, pid);
+      mergedView = injectIntakeBacklogRepair(mergedView, repair);
+    }
+    const raw = mergedView;
+    const tailReportsOnly = intakeTailReportsOnlyEnabled();
+    const collectionOk = intakeCollectionOk(mergedView, {
+      fallback,
+      skipInbox: inboxSkipped,
+      tailReportsOnly,
+    });
+    if (writeArtifact && out) {
+      const artifactExtra = buildIntakeArtifactFields(mergedView, pid);
       const payload = {
         polled_at: new Date().toISOString(),
         project_id: pid,
@@ -1060,8 +1099,16 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
         0,
         Number(process.env.AGENTSTACK_MCP_INTAKE_ARTIFACT_DEDUPE_MS || 30_000),
       );
+      const intakeBacklogRepaired = responseSteps(mergedView).some(
+        (s) => s?.intake_backlog_repair || s?.result?.data?.intake_backlog_artifact_reuse,
+      );
       let skipArtifactWrite = false;
-      if (dedupeMs > 0) {
+      const openCountNow = artifactExtra?.orphan_backlog?.open_count;
+      if (
+        dedupeMs > 0 &&
+        !intakeBacklogRepaired &&
+        openCountNow != null
+      ) {
         try {
           const prevRaw = await readFile(out, 'utf8');
           const prev = JSON.parse(prevRaw);
@@ -1070,7 +1117,8 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
             Number.isFinite(prevAt) &&
             Date.now() - prevAt < dedupeMs &&
             Boolean(prev.ok) === Boolean(collectionOk) &&
-            Number(prev.project_id) === Number(pid)
+            Number(prev.project_id) === Number(pid) &&
+            prev.orphan_backlog?.open_count != null
           ) {
             skipArtifactWrite = true;
             phaseLog(
@@ -1086,13 +1134,12 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
         await writeFile(out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
       }
     }
-    const view = fallback ? mergeExecuteViews([whoami, fallback, tail]) : raw;
-    const compact = compactExecuteSummary(view, { full });
+    const compact = compactExecuteSummary(mergedView, { full });
   return {
     collectionOk,
     compact,
     artifact: writeArtifact ? out : undefined,
-    raw: view,
+    raw: mergedView,
     timings_ms: { ...timings, total: Date.now() - started },
   };
 }
