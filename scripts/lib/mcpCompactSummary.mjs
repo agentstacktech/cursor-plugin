@@ -85,11 +85,43 @@ function workNextSummary(data) {
         .map((r) => r?.node_id)
         .filter(Boolean)
     : undefined;
+  const nextWork = data.next_work ?? packet.next_work;
+  const blockedWork = packet.blocked_work ?? data.blocked_work;
+  const blockedHead =
+    Array.isArray(blockedWork) && blockedWork[0] && typeof blockedWork[0] === 'object'
+      ? blockedWork[0]
+      : null;
+  const rootNext =
+    Array.isArray(data.next_actions) && data.next_actions[0] && typeof data.next_actions[0] === 'object'
+      ? data.next_actions[0]
+      : null;
+  const rootNextParams =
+    rootNext?.params && typeof rootNext.params === 'object' ? rootNext.params : null;
   return {
     state: data.state ?? packet.state,
-    reason: data.reason ?? packet.reason,
-    node_id: data.focus_node_id ?? packet.focus_node_id ?? data.node_id,
-    next_action: packet.next_action?.action ?? data.next_action?.action,
+    reason: data.reason ?? packet.reason ?? rootNext?.reason,
+    blocked_reason_code:
+      data.blocked_reason_code ??
+      packet.blocked_reason_code ??
+      blockedHead?.reason_code ??
+      blockedHead?.blocked_reason,
+    blocked_node_id:
+      data.blocked_node_id ?? packet.blocked_node_id ?? blockedHead?.node_id,
+    node_id:
+      data.focus_node_id ??
+      packet.focus_node_id ??
+      data.node_id ??
+      packet.node_id ??
+      blockedHead?.node_id ??
+      rootNextParams?.node_id ??
+      (nextWork != null && typeof nextWork === 'object' ? nextWork.node_id : undefined),
+    next_action:
+      rootNext?.action ??
+      packet.next_action?.action ??
+      data.next_action?.action ??
+      (typeof data.next_action === 'string' ? data.next_action : undefined),
+    recovery_actions:
+      data.recovery_actions ?? packet.recovery_actions,
     work_candidates_count: Array.isArray(candidates) ? candidates.length : undefined,
     work_candidates_top: candidateIds,
     work_graph_policy: packet.work_graph_policy ?? data.work_graph_policy,
@@ -378,11 +410,18 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
     if (envelopeOk) {
       const data = executeResponse?.data;
       if (data && typeof data === 'object' && !Array.isArray(data.steps)) {
+        const dataForSummary = { ...data };
+        if (
+          Array.isArray(executeResponse?.next_actions) &&
+          !Array.isArray(dataForSummary.next_actions)
+        ) {
+          dataForSummary.next_actions = executeResponse.next_actions;
+        }
         return {
           ok: true,
           ...(wgPartial ? { partial_success: true } : {}),
           collapsed: true,
-          summary: collapsedDataSummary(data),
+          summary: collapsedDataSummary(dataForSummary),
           ...(wgPartial && executeResponse?.recovery_hint
             ? { recovery_hint: executeResponse.recovery_hint }
             : {}),

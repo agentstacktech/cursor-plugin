@@ -21,8 +21,16 @@ const INBOX_PARAMS = {
   messages_limit: 3,
 };
 
+export function operatorBatchOptions(trace) {
+  return {
+    stopOnError: true,
+    execution_intent: 'direct',
+    operator_trace: trace,
+  };
+}
+
 function intakeOptions(goal) {
-  return { stopOnError: true, goal };
+  return operatorBatchOptions(goal);
 }
 
 /**

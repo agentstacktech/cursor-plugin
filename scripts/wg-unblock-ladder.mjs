@@ -15,6 +15,7 @@ import { executeBatch } from './lib/mcpOperatorSession.mjs';
 import { prefetchOperatorCloseContext } from './lib/mcpWgRun.mjs';
 import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
 import { timeoutMsForAction } from './lib/mcpOpTimeout.mjs';
+import { operatorBatchOptions } from './lib/mcpOpPresets.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const INTAKE = join(repoRoot, 'docs', '_generated', 'bus_intake_latest.json');
@@ -81,7 +82,7 @@ async function main() {
     : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
   const closeBatch = {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'wg-unblock-ladder close' },
+    options: operatorBatchOptions('wg-unblock-ladder close'),
     steps: [
       {
         id: 'close',
@@ -92,7 +93,7 @@ async function main() {
   };
   const reclaimBatch = {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'wg-unblock-ladder reclaim' },
+    options: operatorBatchOptions('wg-unblock-ladder reclaim'),
     steps: [
       {
         id: 'reclaim',

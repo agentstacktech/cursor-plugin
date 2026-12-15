@@ -33,12 +33,20 @@ function parseReportIdsParam(params) {
   return null;
 }
 
+const REPORT_RESOLVE_SUMMARY_MAX = 240;
+
+function capReportResolveSummary(text) {
+  const s = String(text || '').trim().replace(/\s+/g, ' ');
+  if (s.length <= REPORT_RESOLVE_SUMMARY_MAX) return s;
+  return `${s.slice(0, REPORT_RESOLVE_SUMMARY_MAX - 1)}…`;
+}
+
 async function resolveReportSummary(params, peeled) {
   const inline = String(params.summary ?? params.note ?? '').trim();
-  if (inline) return inline;
+  if (inline) return capReportResolveSummary(inline);
   if (peeled?.noteFile) {
     const text = await readFile(peeled.noteFile, 'utf8');
-    return String(text || '').trim();
+    return capReportResolveSummary(text);
   }
   throw Object.assign(
     new Error('summary= or --note-file required (resolution evidence for manifest)'),

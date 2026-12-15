@@ -11,6 +11,7 @@ import {
   planRevisionFromExecute,
 } from './mcpOpStepData.mjs';
 import { timeoutMsForAction } from './mcpOpTimeout.mjs';
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
 import { wgPlanRevisionBatch } from './mcpWgPresets.mjs';
 
 function defaultClaimAgentIdFromList(data) {
@@ -30,7 +31,7 @@ async function prefetchClaimAgentIdFromList(projectId) {
   const raw = await executeBatch(
     {
       context: { project_id: projectId },
-      options: { stopOnError: true, goal: 'mcp-op wg-claim agents.list' },
+      options: operatorBatchOptions('mcp-op wg-claim agents.list'),
       steps: [
         {
           id: 'agents',
@@ -53,7 +54,7 @@ async function prefetchClaimAgentIdFromWorkNext(projectId) {
   const wnRaw = await executeBatch(
     {
       context: { project_id: projectId },
-      options: { stopOnError: false, goal: 'mcp-op wg-claim work_next agent_id' },
+      options: { ...operatorBatchOptions('mcp-op wg-claim work_next agent_id'), stopOnError: false },
       steps: [
         {
           id: 'wn',
@@ -179,11 +180,7 @@ export async function ensureClaimAgentId(projectId, params, label) {
       const ensureRaw = await executeBatch(
         {
           context: { project_id: projectId },
-          options: {
-            stopOnError: true,
-            goal: 'mcp-op wg-claim ensure_agent',
-            execution_intent: 'direct',
-          },
+          options: operatorBatchOptions('mcp-op wg-claim ensure_agent'),
           steps: [
             {
               id: 'ensure',
@@ -233,7 +230,7 @@ export async function prefetchOperatorCloseContext(projectId, nodeId) {
   const raw = await executeBatch(
     {
       context: { project_id: projectId },
-      options: { stopOnError: true, goal: 'prefetch operator close context' },
+      options: operatorBatchOptions('prefetch operator close context'),
       steps: [
         {
           id: 'slice',

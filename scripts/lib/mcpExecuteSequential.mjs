@@ -37,11 +37,15 @@ export async function executeStepsSequential(batch, opts = {}) {
       }
     }
     opts.onStep?.(step);
+    const traceBase =
+      batch.options?.operator_trace || batch.options?.goal || 'mcp-op multi';
+    const { goal: _dropGoal, ...restOpts } = batch.options || {};
     const mini = {
       context: batch.context,
       options: {
-        ...(batch.options || {}),
-        goal: `${batch.options?.goal || 'mcp-op multi'}:${step.id || step.action}`,
+        ...restOpts,
+        execution_intent: restOpts.execution_intent || 'direct',
+        operator_trace: `${traceBase}:${step.id || step.action}`,
       },
       steps: [step],
     };
@@ -71,7 +75,7 @@ export async function executeStepsSequential(batch, opts = {}) {
       parts.push(
         timedOut
           ? clientTimeoutEnvelope(
-              mini.options.goal,
+              mini.options.operator_trace || mini.options.goal,
               step.id || step.action,
               step.action,
             )

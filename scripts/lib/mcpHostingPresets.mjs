@@ -1,9 +1,11 @@
 /** Hosting git journal presets — gene agentstack-hosting skill */
 
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
+
 export function hostingStatusBatch(pid, params) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op hosting-status' },
+    options: operatorBatchOptions('mcp-op hosting-status'),
     steps: [
       {
         id: 'status',
@@ -50,7 +52,7 @@ export function hostingJournalSteps(pid, params, { promote = false } = {}) {
 export function hostingJournalBatch(pid, params, opts) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op hosting-journal' },
+    options: operatorBatchOptions('mcp-op hosting-journal'),
     steps: hostingJournalSteps(pid, params, opts),
   };
 }

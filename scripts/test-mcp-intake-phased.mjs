@@ -9,6 +9,7 @@ import {
   intakeTailStepTimeoutMs,
   intakeTotalTimeoutMs,
   mergeExecuteViews,
+  intakeParamsFreeVarBatchError,
   planRevisionFromIntakeResponse,
   removeStaleIntakeLockIfNeeded,
   responseSteps,
@@ -29,6 +30,18 @@ import {
   injectIntakeBacklogRepair,
   patchIntakeViewWithBacklogRepair,
 } from './lib/mcpIntakeArtifact.mjs';
+
+test('intakeParamsFreeVarBatchError detects prod closure message', () => {
+  assert.equal(
+    intakeParamsFreeVarBatchError(
+      new Error(
+        "cannot access free variable 'params' where it is not associated with a value in enclosing scope",
+      ),
+    ),
+    true,
+  );
+  assert.equal(intakeParamsFreeVarBatchError({ ok: true, steps: [] }), false);
+});
 
 test('intake total deadline covers sequential step budget', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_TOTAL_TIMEOUT_MS;

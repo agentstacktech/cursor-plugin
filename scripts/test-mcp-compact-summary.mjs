@@ -249,6 +249,90 @@ test('intake batch partial_success with all steps ok stays ok true', () => {
   assert.equal(c.steps.length, 2);
 });
 
+test('work_next blocked provision compact surfaces node and recovery', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      partial_success: true,
+      data: {
+        state: 'blocked',
+        blocked_reason_code: 'provision_required',
+        blocked_node_id: 'pl-67cfed55eec0',
+        node_id: 'pl-67cfed55eec0',
+        recovery_actions: [
+          {
+            action: 'agents.create_from_template',
+            params: { project_id: 1, node_id: 'pl-67cfed55eec0' },
+          },
+        ],
+        next_action: {
+          action: 'agents.create_from_template',
+          reason: 'provision_required',
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.state, 'blocked');
+  assert.equal(c.summary.blocked_reason_code, 'provision_required');
+  assert.equal(c.summary.node_id, 'pl-67cfed55eec0');
+  assert.equal(c.summary.next_action, 'agents.create_from_template');
+  assert.equal(c.summary.recovery_actions?.length, 1);
+});
+
+test('work_next compact surfaces blocked_work and root next_actions', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      partial_success: true,
+      next_actions: [
+        {
+          action: 'agents.create_from_template',
+          reason: 'provision_required',
+          params: { project_id: 1, node_id: 'pl-metrics' },
+        },
+      ],
+      data: {
+        state: 'blocked',
+        next_work: null,
+        blocked_work: [
+          {
+            node_id: 'pl-metrics',
+            reason_code: 'provision_required',
+            blocked_reason: 'provision_required',
+          },
+        ],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.state, 'blocked');
+  assert.equal(c.summary.node_id, 'pl-metrics');
+  assert.equal(c.summary.blocked_reason_code, 'provision_required');
+  assert.equal(c.summary.next_action, 'agents.create_from_template');
+});
+
+test('work_next compact tolerates null next_work (JS typeof null)', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        state: 'blocked',
+        blocked_reason_code: 'provision_required',
+        node_id: 'pl-null-next-work',
+        packet: {
+          state: 'blocked',
+          next_work: null,
+          next_action: { action: 'agents.create_from_template' },
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.node_id, 'pl-null-next-work');
+  assert.equal(c.summary.next_action, 'agents.create_from_template');
+});
+
 test('work_next terminal partial_success compact stays ok true', () => {
   const c = compactExecuteSummary(
     {

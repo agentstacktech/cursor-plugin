@@ -4,6 +4,8 @@
  * Gene: repo.plugins.operator_mcp_cli.gen1
  */
 
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
+
 /** Shared compact poll params (wg-loop prefetch graph + work-next handoff). */
 export function compactPlanGetParams(pid, overrides = {}) {
   return { project_id: pid, detail: 'compact', limit: 1, ...overrides };
@@ -101,7 +103,11 @@ export function wgClaimLadderSteps(pid, overrides = {}) {
 
 /** Batch execute options — heavy full eligibility off sync cap (B10 / MCP_BATCH_CONTEXT CL-08). */
 export function wgFullEligibilityExecuteOptions(overrides = {}) {
-  return { async: true, stopOnError: true, goal: 'wg-full-eligibility-async', ...overrides };
+  return {
+    async: true,
+    ...operatorBatchOptions('wg-full-eligibility-async'),
+    ...overrides,
+  };
 }
 
 /** Params + hint for async full poll (pair with wgFullEligibilityExecuteOptions on execute). */
@@ -122,7 +128,7 @@ export function workNextWithOrphanExpandParams(pid, overrides = {}) {
 export function wgPlanRevisionBatch(pid = 1) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op wg revision' },
+    options: operatorBatchOptions('mcp-op wg revision'),
     steps: [
       {
         id: 'revision',
@@ -167,7 +173,7 @@ export function wgClaimBatch(pid, claimParams, opts = {}) {
   });
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: opts.goal || 'mcp-op wg-claim' },
+    options: operatorBatchOptions(opts.goal || 'mcp-op wg-claim'),
     steps,
   };
 }
@@ -183,7 +189,7 @@ export function wgPlanPatchBatch(pid, patchParams, opts = {}) {
   delete params.if_match_revision;
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: opts.goal || 'mcp-op wg-patch' },
+    options: operatorBatchOptions(opts.goal || 'mcp-op wg-patch'),
     steps: [
       {
         id: 'revision',
@@ -220,7 +226,9 @@ export function wgPlanPatchOpsChunksBatch(pid, opsChunks, opts = {}) {
   });
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: opts.goal || 'mcp-op wg-patch-chunks' },
+    options: operatorBatchOptions(
+      opts.operator_trace || opts.goal || 'mcp-op wg-patch-chunks',
+    ),
     steps,
   };
 }
@@ -254,7 +262,7 @@ export function wgLoopSteps(pid = 1, overrides = {}) {
 export function wgLoopBatch(pid = 1, overrides = {}) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op wg loop' },
+    options: operatorBatchOptions('mcp-op wg loop'),
     steps: wgLoopSteps(pid, overrides),
   };
 }
@@ -264,7 +272,7 @@ export function wgLoopBatch(pid = 1, overrides = {}) {
 export function wgCleanupPreviewBatch(pid = 1, overrides = {}) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op wg cleanup-preview' },
+    options: operatorBatchOptions('mcp-op wg cleanup-preview'),
     steps: [
       {
         id: 'cleanup_preview',
@@ -301,13 +309,13 @@ export function wgCleanupApplyBatch(pid = 1, overrides = {}) {
   if (dryRun) {
     return {
       context: { project_id: pid },
-      options: { stopOnError: true, goal },
+      options: operatorBatchOptions(goal),
       steps: [applyStep],
     };
   }
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal },
+    options: operatorBatchOptions(goal),
     steps: [
       {
         id: 'revision',
@@ -322,7 +330,7 @@ export function wgCleanupApplyBatch(pid = 1, overrides = {}) {
 export function wgPlanBodyBatch(pid, nodeId, extra = {}) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op wg plan-body' },
+    options: operatorBatchOptions('mcp-op wg plan-body'),
     steps: [
       {
         id: 'body',

@@ -3,6 +3,7 @@
  * Gene: repo.ops.ecosystem_safe_cycle.gen1
  */
 import { paramsFromTail } from './mcpOpParams.mjs';
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
 
 export function tenantCycleParamsFromTail(projectId, tail, { requireEnv = true } = {}) {
   const p = paramsFromTail(projectId, tail);
@@ -37,10 +38,10 @@ export function safeCycleSteps(pid, params, through) {
   return steps;
 }
 
-export function safeCycleBatch(pid, params, through, goal) {
+export function safeCycleBatch(pid, params, through, trace) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal },
+    options: operatorBatchOptions(trace || `mcp-op safe-cycle ${through}`),
     steps: safeCycleSteps(pid, params, through),
   };
 }
@@ -48,7 +49,7 @@ export function safeCycleBatch(pid, params, through, goal) {
 export function tenantSnapshotBatch(pid, params) {
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op tenant-snapshot' },
+    options: operatorBatchOptions('mcp-op tenant-snapshot'),
     steps: [
       {
         id: 'supply',

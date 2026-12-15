@@ -11,6 +11,7 @@ import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin
 import { batchTimeoutMs } from './mcpOpTimeout.mjs';
 import { guardDiscoveryDescribeSteps } from './mcpStepDescribeGuard.mjs';
 import { coalesceDuplicatePlanGetInBatch } from './mcpBatchPlanGetCoalesce.mjs';
+import { dedupeBatchStepsInBatch } from './mcpBatchStepDedupe.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 
@@ -50,11 +51,18 @@ export async function loadOperatorSession() {
 export async function executeBatch(batch, opts = {}) {
   const { headers, baseUrl } = await loadOperatorSession();
   guardDiscoveryDescribeSteps(batch);
-  const { batch: coalesced, dropped: planGetDropped } =
+  const { batch: planCoalesced, dropped: planGetDropped } =
     coalesceDuplicatePlanGetInBatch(batch);
+  const { batch: coalesced, dropped: stepsDropped } =
+    dedupeBatchStepsInBatch(planCoalesced);
   if (planGetDropped > 0 && !opts.quietPlanGetCoalesce) {
     process.stderr.write(
       `mcp-op: coalesced ${planGetDropped} duplicate agents.plan_get step(s) in batch\n`,
+    );
+  }
+  if (stepsDropped > 0 && !opts.quietPlanGetCoalesce) {
+    process.stderr.write(
+      `mcp-op: deduped ${stepsDropped} duplicate batch step(s) (action+params)\n`,
     );
   }
   const anchored = ensureDirectExecutionIntent(coalesced);

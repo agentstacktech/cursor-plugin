@@ -432,12 +432,18 @@ async function main() {
     paramsFile,
   });
   applyBatchTransportOptions(batch, { batchAsync, idempotencyKey, instructionHash });
-  const { batch: anchored, planGetDropped } = prepareOperatorExecuteBatch(batch, {
-    projectId,
-  });
+  const { batch: anchored, planGetDropped, stepsDropped } =
+    prepareOperatorExecuteBatch(batch, {
+      projectId,
+    });
   if (planGetDropped > 0) {
     console.error(
       `[mcp-execute] coalesced ${planGetDropped} duplicate agents.plan_get step(s)`,
+    );
+  }
+  if (stepsDropped > 0) {
+    console.error(
+      `[mcp-execute] deduped ${stepsDropped} duplicate batch step(s) (action+params)`,
     );
   }
   const ctxPid = Number(anchored?.context?.project_id || projectId || 0);

@@ -3,6 +3,7 @@
  * @see agentstack-unified-sdk/packages/core/src/mcp/pollMcpAsyncJob.ts
  */
 import { executeBatch } from './mcpOperatorSession.mjs';
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
 import { stepResultData } from './mcpCompactSummary.mjs';
 import { responseSteps } from './mcpIntakePhased.mjs';
 
@@ -42,7 +43,7 @@ async function pollHostingBuildStatus(jobId, pid) {
   const hostRaw = await executeBatch(
     {
       context: { project_id: pid },
-      options: { goal: 'mcp-op job-wait hosting', stopOnError: true },
+      options: operatorBatchOptions('mcp-op job-wait hosting'),
       steps: [
         {
           id: 'host',
@@ -65,7 +66,7 @@ async function pollMcpJobStatus(jobId, pid) {
   const raw = await executeBatch(
     {
       context: { project_id: pid },
-      options: { goal: 'mcp-op job-wait', stopOnError: true },
+      options: operatorBatchOptions('mcp-op job-wait'),
       steps: [
         {
           id: 'job',

@@ -32,6 +32,7 @@ import {
   platformIntakeWhoamiInboxTailBatch,
   platformIntakeWhoamiTailBatch,
   intakeTailSkipsBacklogSummary,
+  operatorBatchOptions,
 } from './mcpOpPresets.mjs';
 import { heavyOperatorTimeoutMs } from './mcpOpTimeout.mjs';
 
@@ -484,9 +485,65 @@ function envFlag(name) {
   return v === '1' || v === 'true' || v === 'yes';
 }
 
+/** Prod stale batch closure (Python 3.12 `params` free-var on multi-step intake). */
+export function intakeParamsFreeVarBatchError(viewOrErr) {
+  const chunks = [];
+  if (viewOrErr && typeof viewOrErr === 'object') {
+    chunks.push(
+      String(viewOrErr.error_message || viewOrErr.message || viewOrErr.error || ''),
+    );
+  } else if (viewOrErr != null) {
+    chunks.push(String(viewOrErr));
+  }
+  for (const step of responseSteps(
+    viewOrErr && typeof viewOrErr === 'object' ? viewOrErr : {},
+  )) {
+    chunks.push(String(step?.error_message || step?.error_code || ''));
+    const result = step?.result;
+    if (result && typeof result === 'object') {
+      chunks.push(
+        String(result.error_message || result.error || result.message || ''),
+      );
+    }
+  }
+  return chunks.some((m) => /free variable ['']params['']/.test(m));
+}
+
 /** Split whoami and inbox into separate HTTP flights (legacy stall isolation). */
 function intakeSplitWhoamiInbox() {
   return envFlag('AGENTSTACK_MCP_INTAKE_SPLIT_WHOAMI_INBOX');
+}
+
+async function runIntakeWhoamiInboxPhasesSplit(pid, httpOpts, t0) {
+  phaseLog('intake: whoami …');
+  let whoami;
+  try {
+    whoami = await executeIntakeWhoamiWithRegistryRetry(
+      () => platformIntakeWhoamiBatch(pid),
+      httpOpts,
+    );
+  } catch (err) {
+    whoami = intakeStepErrorEnvelope(
+      'mcp-op intake whoami',
+      'whoami',
+      'bots.bus.whoami',
+      err,
+    );
+  }
+  const whoamiMs = Date.now() - t0;
+  const tInbox = Date.now();
+  const { inbox, fallback, skipInbox: inboxSkipped } = await runInboxPhase(
+    pid,
+    httpOpts,
+  );
+  return {
+    whoami,
+    inbox,
+    fallback,
+    inboxSkipped,
+    whoami_ms: whoamiMs,
+    inbox_ms: Date.now() - tInbox,
+  };
 }
 
 function intakeTailCombinedBatchEnabled() {
@@ -519,7 +576,7 @@ export function planRevisionFromIntakeResponse(res) {
 async function executeIntakeTailStep(pid, step, httpOpts = {}) {
   const batch = {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: `mcp-op intake ${step.id}` },
+    options: operatorBatchOptions(`mcp-op intake ${step.id}`),
     steps: [step],
   };
   const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
@@ -565,7 +622,7 @@ export async function resumeIntakeTailFromPartial(tailView, pid, httpOpts = {}) 
   const resumed = await executeStepsSequential(
     {
       context: { project_id: pid },
-      options: { stopOnError: true, goal: 'mcp-op intake tail-resume' },
+      options: operatorBatchOptions('mcp-op intake tail-resume'),
       steps: resumeSteps,
     },
     {
@@ -934,12 +991,57 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
       if (intakeSingleHttpTail) {
         phaseLog('intake: whoami+inbox+tail (single HTTP) …');
         const tCombined = Date.now();
+        let combined;
+        let usedSplitFallback = false;
         try {
-          const combined = await executeIntakeWhoamiWithRegistryRetry(
+          combined = await executeIntakeWhoamiWithRegistryRetry(
             () => platformIntakeWhoamiInboxTailBatch(pid),
             httpOpts,
             { timeoutMs: intakeTailHandoffTimeoutMs() },
           );
+        } catch (err) {
+          if (intakeParamsFreeVarBatchError(err)) {
+            phaseLog(
+              'intake: combined batch params free-var — fallback split whoami+inbox',
+            );
+            usedSplitFallback = true;
+          } else {
+            whoami = intakeStepErrorEnvelope(
+              'mcp-op intake whoami+inbox+tail',
+              'whoami',
+              'bots.bus.whoami',
+              err,
+            );
+            inbox = intakeStepErrorEnvelope(
+              'mcp-op intake whoami+inbox+tail',
+              'inbox',
+              'bots.bus.inbox_operator_intake',
+              err,
+            );
+            timings.whoami_ms = Date.now() - t0;
+            timings.inbox_ms = 0;
+            combined = null;
+          }
+        }
+        if (
+          combined &&
+          !usedSplitFallback &&
+          intakeParamsFreeVarBatchError(combined)
+        ) {
+          phaseLog(
+            'intake: combined batch returned params free-var — fallback split whoami+inbox',
+          );
+          usedSplitFallback = true;
+        }
+        if (usedSplitFallback) {
+          const split = await runIntakeWhoamiInboxPhasesSplit(pid, httpOpts, t0);
+          whoami = split.whoami;
+          inbox = split.inbox;
+          fallback = split.fallback;
+          inboxSkipped = split.inboxSkipped;
+          timings.whoami_ms = split.whoami_ms;
+          timings.inbox_ms = split.inbox_ms;
+        } else if (combined) {
           const steps = responseSteps(combined);
           whoami = { ...combined, steps: steps.filter(isWhoamiStep) };
           inbox = { ...combined, steps: steps.filter(isInboxStep) };
@@ -951,21 +1053,6 @@ async function runPhasedIntakeUnlocked(pid, opts = {}) {
           timings.whoami_ms = 0;
           timings.inbox_ms = 0;
           timings.tail_ms = Date.now() - tCombined;
-        } catch (err) {
-          whoami = intakeStepErrorEnvelope(
-            'mcp-op intake whoami+inbox+tail',
-            'whoami',
-            'bots.bus.whoami',
-            err,
-          );
-          inbox = intakeStepErrorEnvelope(
-            'mcp-op intake whoami+inbox+tail',
-            'inbox',
-            'bots.bus.inbox_operator_intake',
-            err,
-          );
-          timings.whoami_ms = Date.now() - t0;
-          timings.inbox_ms = 0;
         }
       } else {
         phaseLog('intake: whoami+inbox (single HTTP) …');

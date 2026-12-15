@@ -7,18 +7,23 @@ import { executeBatch, executeReadBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
 import { batchTimeoutMs, timeoutMsForAction } from './mcpOpTimeout.mjs';
 import { coalesceDuplicatePlanGetInBatch } from './mcpBatchPlanGetCoalesce.mjs';
+import { dedupeBatchStepsInBatch } from './mcpBatchStepDedupe.mjs';
 import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
 
 /** Operator execute path: coalesce duplicate plan_get + semantic anchor (SoT for mcp-execute). */
 export function prepareOperatorExecuteBatch(batch, { projectId } = {}) {
   if (projectId && Number.isFinite(projectId) && batch && !batch.context) {
     batch.context = { project_id: projectId };
   }
-  const { batch: coalesced, dropped: planGetDropped } =
+  const { batch: planCoalesced, dropped: planGetDropped } =
     coalesceDuplicatePlanGetInBatch(batch);
+  const { batch: deduped, dropped: stepsDropped } =
+    dedupeBatchStepsInBatch(planCoalesced);
   return {
-    batch: ensureDirectExecutionIntent(coalesced),
+    batch: ensureDirectExecutionIntent(deduped),
     planGetDropped,
+    stepsDropped,
   };
 }
 
@@ -26,7 +31,7 @@ export function singleActionBatch(action, params, projectId, goal) {
   const pid = Number(projectId);
   return {
     context: { project_id: pid },
-    options: { stopOnError: true, goal },
+    options: operatorBatchOptions(goal),
     steps: [
       {
         id: 's1',

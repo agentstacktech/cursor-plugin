@@ -5,6 +5,7 @@ import { executeBatch } from './mcpOperatorSession.mjs';
 import { planRevisionFromExecute } from './mcpOpStepData.mjs';
 import { responseSteps } from './mcpIntakePhased.mjs';
 import { stepResultData } from './mcpCompactSummary.mjs';
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
 
 function proposalFromEnvelope(envelope) {
   const steps = responseSteps(envelope);
@@ -31,7 +32,7 @@ export async function runRepairPlan(projectId, params) {
 
   const proposeBatch = {
     context: { project_id: pid },
-    options: { stopOnError: true, goal: 'mcp-op repair-plan propose' },
+    options: operatorBatchOptions('mcp-op repair-plan propose'),
     steps: [
       {
         id: 'propose',
@@ -60,7 +61,7 @@ export async function runRepairPlan(projectId, params) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const applyBatch = {
       context: { project_id: pid },
-      options: { stopOnError: true, goal: 'mcp-op repair-plan apply' },
+      options: operatorBatchOptions('mcp-op repair-plan apply'),
       steps: [
         {
           id: 'apply',
@@ -85,7 +86,7 @@ export async function runRepairPlan(projectId, params) {
     }
     const revBatch = {
       context: { project_id: pid },
-      options: { stopOnError: true, goal: 'mcp-op repair-plan revision' },
+      options: operatorBatchOptions('mcp-op repair-plan revision'),
       steps: [
         {
           id: 'plan',

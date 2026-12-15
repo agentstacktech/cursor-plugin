@@ -44,7 +44,7 @@ import { hostingJournalBatch, hostingStatusBatch } from './lib/mcpHostingPresets
 import { stepsFromFailedEnvelope } from './lib/mcpBatchResume.mjs';
 import { runRepairPlan } from './lib/mcpRepairPlan.mjs';
 import { readFile } from 'node:fs/promises';
-import { stepFromCliTokens } from './lib/mcpOpPresets.mjs';
+import { operatorBatchOptions, stepFromCliTokens } from './lib/mcpOpPresets.mjs';
 import { busActionParamsFromTail, resolveBusText, peelBusTextFlags } from './lib/mcpBusCli.mjs';
 import {
   buildNotifyStep,
@@ -400,7 +400,7 @@ async function main() {
               buildOperatorCloseOpsForIds(idChunk, evidence, { fromStatus }),
             );
             return wgPlanPatchOpsChunksBatch(projectId, chunks, {
-              goal: 'mcp-op wg-operator-close-many',
+              operator_trace: 'mcp-op wg-operator-close-many',
             });
           },
           runSingleBatch,
@@ -493,7 +493,7 @@ async function main() {
       for (const step of steps) {
         const batch = {
           context: { project_id: projectId },
-          options: { stopOnError: true, goal: 'mcp-op report-resolve-many' },
+          options: operatorBatchOptions('mcp-op report-resolve-many'),
           steps: [step],
         };
         const { compact } = await runSingleBatch(batch, { full });
@@ -644,7 +644,10 @@ async function main() {
       const pe = paramsFromTail(projectId, tail);
       batch = {
         context: { project_id: projectId },
-        options: { stopOnError: true, plan_execute_mode: true, goal: 'mcp-op plan-execute' },
+        options: {
+          ...operatorBatchOptions('mcp-op plan-execute'),
+          plan_execute_mode: true,
+        },
         steps: [
           {
             id: 'pe',
@@ -758,8 +761,7 @@ async function main() {
         context: envelope.context || { project_id: projectId },
         options: {
           ...(envelope.options || {}),
-          goal: 'mcp-op batch-resume',
-          stopOnError: true,
+          ...operatorBatchOptions('mcp-op batch-resume'),
         },
         steps: resumeSteps,
       };
@@ -837,7 +839,7 @@ async function main() {
       }
       const multiBatch = {
         context: { project_id: projectId },
-        options: { stopOnError: true, goal: 'mcp-op multi' },
+        options: operatorBatchOptions('mcp-op multi'),
         steps,
       };
       const { compact } = await runSequentialBatch(multiBatch, {
