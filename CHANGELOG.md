@@ -2,6 +2,12 @@
 
 All notable changes to the AgentStack Cursor plugin are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.2] - 2026-12-14
+
+### Fixed
+
+- GitHub Actions **Mirror marketplace ref**: `fetch-depth: 0`, `persist-credentials`, and `--force-with-lease` when `main` drifted from `master` (Cursor marketplace resolves `git ls-remote … main`).
+
 ## [0.5.0] - 2026-11-26
 
 ### Fixed

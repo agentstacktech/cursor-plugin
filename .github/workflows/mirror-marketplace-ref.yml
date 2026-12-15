@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true
 
       - name: Fast-forward the sibling ref
         run: |
@@ -32,4 +35,20 @@ jobs:
           else
             dest=master
           fi
-          git push origin "HEAD:refs/heads/${dest}"
+          git fetch origin "${dest}" 2>/dev/null || true
+          if git push origin "HEAD:refs/heads/${dest}"; then
+            echo "OK: fast-forward refs/heads/${dest}"
+            exit 0
+          fi
+          # main/master are aliases for Marketplace — recover when remote drifted.
+          lease_arg=""
+          if git show-ref --verify --quiet "refs/remotes/origin/${dest}"; then
+            remote_sha="$(git rev-parse "refs/remotes/origin/${dest}")"
+            lease_arg="--force-with-lease=refs/heads/${dest}:${remote_sha}"
+          fi
+          if git push origin ${lease_arg} "HEAD:refs/heads/${dest}"; then
+            echo "OK: force-with-lease refs/heads/${dest}"
+            exit 0
+          fi
+          echo "FAIL: could not update refs/heads/${dest}" >&2
+          exit 1
