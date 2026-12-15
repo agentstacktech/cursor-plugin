@@ -143,22 +143,32 @@ export function wgPlanRevisionBatch(pid = 1) {
 export function wgClaimBatch(pid, claimParams, opts = {}) {
   const params = { ...claimParams, project_id: pid };
   delete params.if_match_revision;
+  const hydrateFirst = opts.hydrateEligibility !== false;
+  const steps = [
+    {
+      id: 'revision',
+      action: 'agents.plan_get',
+      params: revisionOnlyPlanGetParams(pid),
+    },
+  ];
+  if (hydrateFirst) {
+    steps.push({
+      id: 'wn_eligibility',
+      action: 'agents.work_next',
+      params: workNextWithEligibilityParams(pid, opts.workNextOverrides),
+      dependsOn: ['revision'],
+    });
+  }
+  steps.push({
+    id: 'claim',
+    action: 'agents.plan_claim',
+    params,
+    dependsOn: hydrateFirst ? ['revision', 'wn_eligibility'] : ['revision'],
+  });
   return {
     context: { project_id: pid },
     options: { stopOnError: true, goal: opts.goal || 'mcp-op wg-claim' },
-    steps: [
-      {
-        id: 'revision',
-        action: 'agents.plan_get',
-        params: revisionOnlyPlanGetParams(pid),
-      },
-      {
-        id: 'claim',
-        action: 'agents.plan_claim',
-        params,
-        dependsOn: ['revision'],
-      },
-    ],
+    steps,
   };
 }
 

@@ -73,15 +73,30 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
   const status = String(params.status || 'resolved');
   const capped = ids.slice(0, 50);
   const pid = Number(projectId);
-  // One step per report_id — same MCP batch HTTP call, works on prod before report_ids[] schema ships.
-  return capped.map((report_id, index) => ({
-    id: capped.length === 1 ? 'report-resolve' : `report-resolve-${index + 1}`,
-    action: 'diagnostics.report_update',
-    params: {
-      project_id: pid,
-      report_id,
-      status,
-      summary,
+  if (capped.length === 1) {
+    return [
+      {
+        id: 'report-resolve',
+        action: 'diagnostics.report_update',
+        params: {
+          project_id: pid,
+          report_id: capped[0],
+          status,
+          summary,
+        },
+      },
+    ];
+  }
+  return [
+    {
+      id: 'report-resolve-many',
+      action: 'diagnostics.report_update',
+      params: {
+        project_id: pid,
+        report_ids: capped,
+        status,
+        summary,
+      },
     },
-  }));
+  ];
 }
