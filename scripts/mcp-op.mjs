@@ -121,7 +121,7 @@ Commands:
   wg-operator-close       operator_complete (node_id= evidence= [from_status=] [heal_stuck=true])
   wg-operator-close-many  same ops for many leaves (node_ids=a,b evidence= [from_status=ready])
   report-resolve      diagnostics.report_update (report_id= summary=)
-  report-resolve-many report_ids= or --report-ids-file + summary= (one MCP execute batch; per-report diagnostics.report_update steps)
+  report-resolve-many report_ids= or --report-ids-file + summary= or --note-file (one MCP execute batch; per-report diagnostics.report_update steps)
   wg-body             plan_get detail=body node_id=… max_depth=0
   plan-execute        agents.plan_execute (plan_execute_mode)
   repair-plan         propose+apply repair_plan node_id=…
@@ -462,7 +462,7 @@ async function main() {
     case 'report-resolve': {
       let params;
       try {
-        params = reportResolveParamsFromTail(projectId, tail);
+        params = await reportResolveParamsFromTail(projectId, tail);
       } catch (err) {
         if (err?.code === 'EARGS') {
           console.error(err.message);

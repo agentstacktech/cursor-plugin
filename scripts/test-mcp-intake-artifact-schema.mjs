@@ -198,8 +198,9 @@ test('skip backlog tail carries open_count from recent artifact without repair s
         { id: 'wg', action: 'agents.work_next', status: 'success' },
       ],
     };
+    assert.equal(intakeBacklogMetricsMissing(view), false);
     const fields = buildIntakeArtifactFields(view, 1);
-    assert.equal(fields.orphan_backlog.orphan_count_source, 'missing');
+    assert.equal(fields.orphan_backlog.orphan_count_source, 'skip_orphan_zero');
     assert.equal(fields.orphan_backlog.open_count, 142);
     assert.equal(fields.intake_open_count_carried, true);
   } finally {
@@ -208,7 +209,7 @@ test('skip backlog tail carries open_count from recent artifact without repair s
   }
 });
 
-test('skip backlog tail without reports step marks metrics missing until repair', () => {
+test('skip backlog tail without reports step is not missing and labels skip_orphan_zero', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
   process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
   try {
@@ -218,9 +219,9 @@ test('skip backlog tail without reports step marks metrics missing until repair'
         { id: 'wg', action: 'agents.work_next', status: 'success' },
       ],
     };
-    assert.equal(intakeBacklogMetricsMissing(view), true);
+    assert.equal(intakeBacklogMetricsMissing(view), false);
     const fields = buildIntakeArtifactFields(view, 1);
-    assert.equal(fields.orphan_backlog.orphan_count_source, 'missing');
+    assert.equal(fields.orphan_backlog.orphan_count_source, 'skip_orphan_zero');
     assert.equal(fields.intake_tail_backlog_skipped, true);
   } finally {
     if (prev === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;

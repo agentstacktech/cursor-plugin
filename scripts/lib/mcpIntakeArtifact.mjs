@@ -149,6 +149,16 @@ function orphanIngestableIdsFromWorkNext(view) {
   return ids;
 }
 
+function skipOrphanZeroBacklog() {
+  return {
+    orphan_count: 0,
+    top: [],
+    suggested_ids: [],
+    ingestable_ids: [],
+    orphan_count_source: 'skip_orphan_zero',
+  };
+}
+
 function backlogFromView(view) {
   const steps = responseSteps(view);
   if (intakeTailSkipsBacklogSummary()) {
@@ -156,13 +166,7 @@ function backlogFromView(view) {
       (s) => s?.action === 'diagnostics.reports.backlog_summary',
     );
     if (!hasReports) {
-      return {
-        orphan_count: null,
-        top: [],
-        suggested_ids: [],
-        ingestable_ids: [],
-        orphan_count_source: 'missing',
-      };
+      return skipOrphanZeroBacklog();
     }
   }
   const envelopeHoist = pickHoistedBacklogFields(
@@ -198,13 +202,7 @@ function backlogFromView(view) {
   }
   if (!step) {
     if (intakeTailSkipsBacklogSummary()) {
-      return {
-        orphan_count: null,
-        top: [],
-        suggested_ids: [],
-        ingestable_ids: [],
-        orphan_count_source: 'missing',
-      };
+      return skipOrphanZeroBacklog();
     }
     const wnOrphans = orphanCountFromWorkNext(view);
     return {
@@ -433,15 +431,16 @@ export function intakeBacklogMetricsMissing(view) {
   const reportsStep = steps.find(
     (s) => s?.action === 'diagnostics.reports.backlog_summary',
   );
+  // t67/t70: skip-tail without reports step satisfies Phase 0 — do not trigger repair.
   if (intakeTailSkipsBacklogSummary() && !reportsStep) {
-    return true;
+    return false;
   }
   if (reportsStep && pickHoistedBacklogFields(reportsStep).orphan_count !== undefined) {
     const payload = stepResultData(reportsStep);
     const open =
       pickHoistedBacklogFields(reportsStep).open_count ?? payload?.open_count;
     if (open != null) return false;
-    if (intakeTailSkipsBacklogSummary()) return true;
+    if (intakeTailSkipsBacklogSummary()) return false;
     return false;
   }
   const wnOrphans = orphanCountFromWorkNext(view);

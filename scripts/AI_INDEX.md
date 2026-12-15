@@ -77,7 +77,7 @@ mcp-op / mcp-execute CLI
   → plugin-kernel/mcpExecuteHttp (timeout + read JSON bound)
   → POST /mcp tools/call agentstack.execute | agentstack.read
 intake: parseMcpOpArgv → runPhasedIntake → whoami | inbox | tail (sequential HTTP)
-  → optional backlog repair (HTTP or bus_intake_latest reuse) → inject reports step
+  → backlog repair only when metrics missing (skip tail → `skip_orphan_zero`, no inject); CI `audit-intake-skip-contract.mjs`
   → mergeExecuteViews → compactExecuteSummary → printIntakeResult
 platform_tooling operator-mcp resolve → operator_mcp_gene_registry.py (intent → npm + genes)
 ```

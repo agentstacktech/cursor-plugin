@@ -10,6 +10,10 @@ const REPORT_IDS_FILE = [
     names: ['--report-ids-file'],
     assign: (b, v) => { b.reportIdsFile = v; },
   },
+  {
+    names: ['--note-file', '--summary-file'],
+    assign: (b, v) => { b.noteFile = v; },
+  },
 ];
 
 function parseReportIdsParam(params) {
@@ -29,23 +33,32 @@ function parseReportIdsParam(params) {
   return null;
 }
 
-export function reportResolveParamsFromTail(projectId, tail) {
-  const params = paramsFromTail(projectId, tail);
+async function resolveReportSummary(params, peeled) {
+  const inline = String(params.summary ?? params.note ?? '').trim();
+  if (inline) return inline;
+  if (peeled?.noteFile) {
+    const text = await readFile(peeled.noteFile, 'utf8');
+    return String(text || '').trim();
+  }
+  throw Object.assign(
+    new Error('summary= or --note-file required (resolution evidence for manifest)'),
+    { code: 'EARGS' },
+  );
+}
+
+export async function reportResolveParamsFromTail(projectId, tail) {
+  const peeled = peelArgvFlags(tail, REPORT_IDS_FILE);
+  const params = paramsFromTail(projectId, peeled.rest);
   const rid = String(params.report_id || '').trim();
   if (!rid) {
     throw Object.assign(new Error('report_id= required'), { code: 'EARGS' });
   }
-  if (!params.summary && !params.note) {
-    throw Object.assign(
-      new Error('summary= required (resolution evidence for manifest)'),
-      { code: 'EARGS' },
-    );
-  }
+  const summary = await resolveReportSummary(params, peeled);
   return {
     project_id: Number(projectId),
     report_id: rid,
     status: String(params.status || 'resolved'),
-    summary: String(params.summary ?? params.note ?? ''),
+    summary,
   };
 }
 
@@ -66,10 +79,7 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
       { code: 'EARGS' },
     );
   }
-  const summary = String(params.summary ?? params.note ?? '').trim();
-  if (!summary) {
-    throw Object.assign(new Error('summary= required for all reports'), { code: 'EARGS' });
-  }
+  const summary = await resolveReportSummary(params, peeled);
   const status = String(params.status || 'resolved');
   const capped = ids.slice(0, 50);
   const pid = Number(projectId);

@@ -22,6 +22,8 @@ const restoreSkipOrphan = () => {
   }
 };
 
+const prevFullDefault = process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
+delete process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
 const tail = platformIntakeTailBatch(1).steps;
 const tailPlan = tail.find((s) => s.id === 'plan');
 const tailReports = tail.find((s) => s.id === 'reports');
@@ -31,6 +33,11 @@ assert.deepEqual(tailReports?.params, intakeBacklogSummaryParams(1));
 assert.equal(tailReports?.params.manifest_only, true);
 assert.equal(tailReports?.params.limit, 50);
 
+if (prevFullDefault === undefined) {
+  delete process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
+} else {
+  process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG = prevFullDefault;
+}
 const prevFull = process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
 process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG = '1';
 try {

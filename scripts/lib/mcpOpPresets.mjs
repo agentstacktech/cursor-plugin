@@ -115,12 +115,20 @@ export function platformIntakeInboxBatch(pid = 1) {
  */
 // Orphan panel: work_next expand=orphan_backlog_top3 (default intake tail wg). Skip backlog_summary
 // when orphan_count has been 0 on recent polls; full audit remains SoT when env unset.
+function intakeWantsFullBacklogEveryPoll() {
+  const v = String(process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG_EVERY_POLL || '')
+    .trim()
+    .toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
 function intakeRecentArtifactOrphanZero() {
   const opt = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO || '1')
     .trim()
     .toLowerCase();
   if (opt === '0' || opt === 'false' || opt === 'no') return false;
-  if (intakeWantsFullBacklog()) return false;
+  // FULL_BACKLOG widens slice when backlog runs; skip-on-zero still applies unless forced every poll.
+  if (intakeWantsFullBacklog() && intakeWantsFullBacklogEveryPoll()) return false;
   try {
     const path = join(process.cwd(), 'docs', '_generated', 'bus_intake_latest.json');
     const raw = JSON.parse(readFileSync(path, 'utf8'));
