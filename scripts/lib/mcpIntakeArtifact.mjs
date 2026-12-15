@@ -333,6 +333,15 @@ export function buildIntakeArtifactFields(view, projectId) {
   const wgStep = steps.find((s) => s?.action === 'agents.work_next');
   const wgData = wgStep ? stepResultData(wgStep) : null;
   const claimRequiresFullHydrate = wgData?.operator_claim_requires_full_hydrate === true;
+  const graphLimits =
+    wgData?.graph_limits ??
+    wgData?.data?.graph_limits ??
+    wgStep?.graph_limits ??
+    null;
+  const ingestReady =
+    graphLimits?.ingest_ready ??
+    wgData?.ingest_ready ??
+    wgStep?.ingest_ready;
   const wgRev = revisionFromStep(wgStep);
   const planRev = {
     plan_revision: planRevN > 0 ? planRevN : null,
@@ -411,6 +420,14 @@ export function buildIntakeArtifactFields(view, projectId) {
       prefer,
       report_ids: actionIds,
       suggested_report_ids: actionIds,
+      ...(prefer === 'orphan_ingest' && ingestReady === false
+        ? {
+            before_apply: 'npm run mcp:exec -- --project-id 1 agents.plan_heal_leaf dry_run=true',
+          }
+        : {}),
+      ...(ingestReady === true || ingestReady === false
+        ? { ingest_ready: ingestReady }
+        : {}),
       ...(claimRequiresFullHydrate
         ? {
             operator_claim_requires_full_hydrate: true,

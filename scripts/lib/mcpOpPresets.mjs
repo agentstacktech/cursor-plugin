@@ -34,6 +34,15 @@ function intakeOptions(goal) {
   return operatorBatchOptions(goal);
 }
 
+/** Tail survives plan_get flakes — backlog_summary + work_next still run (Phase 0 SoT). */
+function intakeTailBatchOptions(goal) {
+  return {
+    execution_intent: 'direct',
+    operator_trace: goal,
+    continueOnError: true,
+  };
+}
+
 /**
  * Phase 0 backlog bulkhead: manifest-only walk + NeuroCache (manifest_revision key on server).
  * @param {number} pid
@@ -155,6 +164,8 @@ function intakeRecentArtifactOrphanZero() {
 export function intakeTailSkipsBacklogSummary() {
   const v = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY || '').trim().toLowerCase();
   if (v === '1' || v === 'true' || v === 'yes') return true;
+  // Full audit must include backlog_summary even when last artifact showed orphan_count=0.
+  if (intakeWantsFullBacklog()) return false;
   return intakeRecentArtifactOrphanZero();
 }
 
@@ -212,7 +223,7 @@ export function platformIntakeTailBatch(pid = 1) {
   });
   return {
     context: { project_id: pid },
-    options: intakeOptions('mcp-op intake tail'),
+    options: intakeTailBatchOptions('mcp-op intake tail'),
     steps,
   };
 }
@@ -234,7 +245,7 @@ export function intakeTailStepIds() {
 export function platformIntakeWhoamiTailBatch(pid = 1) {
   return {
     context: { project_id: pid },
-    options: intakeOptions('mcp-op intake whoami+tail'),
+    options: intakeTailBatchOptions('mcp-op intake whoami+tail'),
     steps: [
       { id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } },
       ...platformIntakeTailBatch(pid).steps,
@@ -246,7 +257,7 @@ export function platformIntakeWhoamiTailBatch(pid = 1) {
 export function platformIntakeWhoamiInboxTailBatch(pid = 1) {
   return {
     context: { project_id: pid },
-    options: intakeOptions('mcp-op intake whoami+inbox+tail'),
+    options: intakeTailBatchOptions('mcp-op intake whoami+inbox+tail'),
     steps: [
       { id: 'whoami', action: 'bots.bus.whoami', params: { project_id: pid } },
       {

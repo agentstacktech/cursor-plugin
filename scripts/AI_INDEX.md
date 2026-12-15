@@ -22,7 +22,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | Repo [scripts/ops_kill_stale_agentstack_children.ps1](../../../scripts/ops_kill_stale_agentstack_children.ps1) | `npm run mcp:kill-stale` — orphan `mcp-execute` / pytest after Shell abort |
 | [smoke-operator-mcp.mjs](smoke-operator-mcp.mjs) | Post-deploy smoke chain |
 | [cursor_bus_intake.mjs](cursor_bus_intake.mjs) | Phase 0 artifact — phased intake |
-| [wg-apply-repair-plan.mjs](wg-apply-repair-plan.mjs) | Shim → `mcp-op repair-plan` |
+| [wg-apply-repair-plan.mjs](wg-apply-repair-plan.mjs) | Shim → `mcp-op repair-plan` (`mode=decompose_node` for report epic split) |
 | [lib/mcpOpArgv.mjs](lib/mcpOpArgv.mjs) | **Argv SoT** — flags + mandatory `i` advance |
 | [lib/mcpOpProgress.mjs](lib/mcpOpProgress.mjs) | Piped-safe progress → `%TEMP%` log |
 | [lib/mcpOpIntakeEmit.mjs](lib/mcpOpIntakeEmit.mjs) | Intake JSON stdout + `progress_log` |

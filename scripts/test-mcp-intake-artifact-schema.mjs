@@ -105,6 +105,32 @@ test('buildIntakeArtifactFields exposes plan_revision_at_intake from plan_get st
   assert.equal(fields.plan_revision_at_intake, 1667);
 });
 
+test('buildIntakeArtifactFields sets before_apply when orphan ingest blocked by ingest_ready', () => {
+  const view = {
+    steps: [
+      {
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'success',
+        result: { orphan_count: 2, orphan_ingestable_count: 1 },
+      },
+      {
+        action: 'agents.work_next',
+        status: 'success',
+        result: {
+          graph_limits: { ingest_ready: false, byte_pressure: true },
+        },
+      },
+    ],
+  };
+  const fields = buildIntakeArtifactFields(view, 1);
+  assert.equal(fields.merged_actionable.prefer, 'orphan_ingest');
+  assert.match(
+    fields.merged_actionable.before_apply,
+    /agents\.plan_heal_leaf/,
+  );
+  assert.equal(fields.merged_actionable.ingest_ready, false);
+});
+
 test('buildIntakeArtifactFields pulls ingest ids from work_next panel when manifest hoists only counts', () => {
   const view = {
     steps: [

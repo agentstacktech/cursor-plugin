@@ -1,5 +1,5 @@
 /**
- * WG repair_plan propose → apply with CAS retry.
+ * WG plan_propose → plan_apply_proposal with CAS retry (repair_plan, decompose_node, …).
  */
 import { executeBatch } from './mcpOperatorSession.mjs';
 import { planRevisionFromExecute } from './mcpOpStepData.mjs';
@@ -48,7 +48,17 @@ export async function runRepairPlan(projectId, params) {
   const proposeEnv = await executeBatch(proposeBatch);
   const prop = proposalFromEnvelope(proposeEnv);
   if (!prop) {
-    throw new Error(`proposal missing: ${JSON.stringify(proposeEnv).slice(0, 400)}`);
+    const err =
+      proposeEnv?.error_code ||
+      proposeEnv?.steps?.[0]?.error_code ||
+      proposeEnv?.error?.code ||
+      'proposal_missing';
+    return {
+      ok: false,
+      node_id: nodeId,
+      error_code: err,
+      propose: proposeEnv,
+    };
   }
 
   let revision = prop.base_graph_revision ?? planRevisionFromExecute(proposeEnv);
@@ -75,6 +85,7 @@ export async function runRepairPlan(projectId, params) {
     const applyStep = steps.find((s) => s?.action === 'agents.plan_apply_proposal');
     const conflict =
       applyStep?.error_code === 'revision_conflict' ||
+      applyStep?.error_code === 'plan_revision_conflict' ||
       applyStep?.error_code === 'if_match_revision_mismatch';
     if (!conflict || attempt > 0) {
       return {

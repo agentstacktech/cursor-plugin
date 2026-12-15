@@ -5,6 +5,7 @@ import {
   ingestOrphansParams,
   intakeBacklogSummaryParams,
   intakeIngestDryRunProbeEnabled,
+  intakeTailSkipsBacklogSummary,
   intakeWorkNextParams,
   platformIntakeTailBatch,
   platformIntakeWhoamiInboxTailBatch,
@@ -24,7 +25,9 @@ const restoreSkipOrphan = () => {
 
 const prevFullDefault = process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
 delete process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
-const tail = platformIntakeTailBatch(1).steps;
+const tailBatch = platformIntakeTailBatch(1);
+const tail = tailBatch.steps;
+assert.equal(tailBatch.options.continueOnError, true);
 const tailPlan = tail.find((s) => s.id === 'plan');
 const tailReports = tail.find((s) => s.id === 'reports');
 const tailWg = tail.find((s) => s.id === 'wg');
@@ -88,6 +91,20 @@ try {
 }
 
 restoreSkipOrphan();
+
+const prevFullSkip = process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
+process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG = '1';
+try {
+  assert.equal(intakeTailSkipsBacklogSummary(), false);
+  const fullTail = platformIntakeTailBatch(1).steps;
+  assert.ok(fullTail.some((s) => s.id === 'reports'));
+} finally {
+  if (prevFullSkip === undefined) {
+    delete process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG;
+  } else {
+    process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG = prevFullSkip;
+  }
+}
 
 const prevSkipBacklog = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
 process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';

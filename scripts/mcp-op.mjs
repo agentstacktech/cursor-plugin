@@ -125,7 +125,7 @@ Commands:
   report-resolve-many report_ids= or --report-ids-file + summary= or --note-file (one MCP execute batch; per-report diagnostics.report_update steps)
   wg-body             plan_get detail=body node_id=… max_depth=0
   plan-execute        agents.plan_execute (plan_execute_mode)
-  repair-plan         propose+apply repair_plan node_id=…
+  repair-plan         propose+apply (mode=repair_plan|decompose_node|…) node_id=…
   profile             auth.get_profile
   preflight           preflight.check
   session-setup       auth.get_profile → preflight.check
@@ -682,6 +682,14 @@ async function main() {
       const rp = paramsFromTail(projectId, tail);
       if (!rp.node_id && tail.length) rp.node_id = tail[0];
       const result = await runRepairPlan(projectId, rp);
+      if (result?.ok === false) {
+        emitOpResult({
+          ok: false,
+          error_code: result.error_code,
+          summary: result,
+        });
+        return;
+      }
       emitOpResult({ ok: true, summary: result });
       return;
     }
