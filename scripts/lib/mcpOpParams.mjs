@@ -8,6 +8,7 @@ import { workNextParamsFromOperatorTail } from './mcpWgPresets.mjs';
 /** Ecosystem-wide admin scans — context.project_id must not narrow the SQL target set. */
 const ACTIONS_SKIP_DEFAULT_PROJECT_ID = new Set([
   'admin.database.integrity_8dna',
+  'admin.database.repair_8dna_orphan_parent_refs',
   'admin.database.repair_8dna_missing_slices',
   'admin.database.schema_inventory',
   'admin.database.migration_flags',
