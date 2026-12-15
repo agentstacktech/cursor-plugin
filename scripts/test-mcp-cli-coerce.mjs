@@ -7,6 +7,8 @@ import { normalizeStepParams } from './lib/mcpOpParams.mjs';
 assert.equal(coerceCliParamValue('1', 'project_id'), 1);
 assert.equal(coerceCliParamValue('1', 'limit'), 1);
 assert.equal(coerceCliParamValue('true', 'dry_run'), true);
+assert.equal(coerceCliParamValue('09307182', 'file_id'), '09307182');
+assert.equal(coerceCliParamValue('12', 'storage_file_id'), '12');
 
 const norm = normalizeStepParams(1, { project_id: '1', limit: '5' });
 assert.equal(norm.project_id, 1);
@@ -25,6 +27,23 @@ const batch = normalizeStepParams(1, {
 assert.deepEqual(batch.report_ids, batchIds);
 assert.equal(batch.include_body, true);
 assert.deepEqual(batch.envelope, { mode: 'compact' });
+
+const adminRepair = normalizeStepParams(
+  1,
+  { dry_run: true, limit: '50' },
+  'admin.database.repair_8dna_missing_slices',
+);
+assert.equal(adminRepair.project_id, undefined);
+
+const wn = normalizeStepParams(1, { detail: 'compact' }, 'agents.work_next');
+assert.equal(wn.rank_only, true);
+assert.equal(wn.detail, 'compact');
+const wnFull = normalizeStepParams(
+  1,
+  { detail: 'full', include_execution_eligibility: true },
+  'agents.work_next',
+);
+assert.notEqual(wnFull.rank_only, true);
 
 const peeled = peelBusTextFlags([
   'reply_target=cursor-ops',

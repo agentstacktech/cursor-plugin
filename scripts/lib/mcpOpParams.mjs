@@ -3,8 +3,18 @@
  */
 
 import { coerceCliParamValue, parseKeyValueRestParams } from '../mcp-execute.mjs';
+import { workNextParamsFromOperatorTail } from './mcpWgPresets.mjs';
 
-export function normalizeStepParams(projectId, rawParams) {
+/** Ecosystem-wide admin scans — context.project_id must not narrow the SQL target set. */
+const ACTIONS_SKIP_DEFAULT_PROJECT_ID = new Set([
+  'admin.database.integrity_8dna',
+  'admin.database.repair_8dna_missing_slices',
+  'admin.database.schema_inventory',
+  'admin.database.migration_flags',
+  'admin.database.migrations_ledger',
+]);
+
+export function normalizeStepParams(projectId, rawParams, action = '') {
   const params = { ...rawParams };
   for (const [k, v] of Object.entries(params)) {
     params[k] = coerceCliParamValue(v, k);
@@ -13,8 +23,17 @@ export function normalizeStepParams(projectId, rawParams) {
     Object.prototype.hasOwnProperty.call(rawParams, 'project_id') &&
     rawParams.project_id != null &&
     rawParams.project_id !== '';
-  if (!hadExplicitPid && Number.isFinite(projectId)) {
+  const act = String(action || '').trim();
+  if (
+    !hadExplicitPid &&
+    Number.isFinite(projectId) &&
+    !ACTIONS_SKIP_DEFAULT_PROJECT_ID.has(act)
+  ) {
     params.project_id = Number(projectId);
+  }
+  if (act === 'agents.work_next') {
+    const pid = Number(params.project_id || projectId || 0) || 1;
+    return workNextParamsFromOperatorTail(pid, params);
   }
   return params;
 }

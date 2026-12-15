@@ -196,8 +196,31 @@ test('intakeCollectionOk passes skip-inbox tail when wire v2 steps synthesized',
   );
 });
 
+test('skip-inbox collectionOk when backlog tail omitted (plan+wg only)', () => {
+  const prevSkip = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
+  try {
+    assert.deepEqual(intakeTailStepIds(), ['plan', 'wg']);
+    const view = {
+      ok: true,
+      steps: [
+        { id: 'plan', status: 'success' },
+        { id: 'wg', status: 'success' },
+      ],
+    };
+    assert.equal(intakeCollectionOk(view, { skipInbox: true }), true);
+  } finally {
+    if (prevSkip === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+    else process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = prevSkip;
+  }
+});
+
 test('skip-inbox collectionOk includes ingest_probe when probe env on', () => {
   const prev = process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE;
+  const prevSkip = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+  const prevOrphanZero = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO;
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '0';
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO = '0';
   process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE = '1';
   try {
     assert.equal(intakeIngestDryRunProbeEnabled(), true);
@@ -216,6 +239,13 @@ test('skip-inbox collectionOk includes ingest_probe when probe env on', () => {
   } finally {
     if (prev === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE;
     else process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE = prev;
+    if (prevSkip === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+    else process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = prevSkip;
+    if (prevOrphanZero === undefined) {
+      delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO;
+    } else {
+      process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO = prevOrphanZero;
+    }
   }
 });
 

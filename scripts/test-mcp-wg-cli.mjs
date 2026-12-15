@@ -17,6 +17,7 @@ import {
   wgCleanupApplyBatch,
 } from './lib/mcpWgPresets.mjs';
 import {
+  buildArchiveOpsForChildIds,
   buildOperatorCompleteOps,
   buildOperatorGatesOnlyOps,
   parseNodeIdsParam,
@@ -25,9 +26,10 @@ import {
 
 assert.equal(wgLoopSteps(1).length, 2);
 const claimBatch = wgClaimBatch(1, { node_ids: ['n1'], agent_id: 'a1' });
-assert.equal(claimBatch.steps.length, 2);
-assert.equal(claimBatch.steps[1].action, 'agents.plan_claim');
-assert.equal(claimBatch.steps[1].params.if_match_revision, undefined);
+assert.equal(claimBatch.steps.length, 3);
+assert.equal(claimBatch.steps[1].action, 'agents.work_next');
+assert.equal(claimBatch.steps[2].action, 'agents.plan_claim');
+assert.equal(claimBatch.steps[2].params.if_match_revision, undefined);
 const patchBatch = wgPlanPatchBatch(1, { ops: [{ op: 'noop' }] });
 assert.equal(patchBatch.steps[1].action, 'agents.plan_patch');
 assert.equal(patchBatch.steps[1].params.if_match_revision, undefined);
@@ -57,6 +59,11 @@ const fullViaPreset = workNextWithEligibilityParams(1, {
 assert.equal(fullViaPreset.rank_only, undefined);
 assert.equal(fullViaPreset.detail, 'full');
 assert.equal(fullViaPreset.include_execution_eligibility, true);
+
+assert.deepEqual(buildArchiveOpsForChildIds(['a', 'b']), [
+  { op: 'archive', id: 'a' },
+  { op: 'archive', id: 'b' },
+]);
 
 assert.deepEqual(parseNodeIdsParam({ node_ids: 'a,b' }), ['a', 'b']);
 assert.deepEqual(parseNodeIdsParam({ node_ids: 'solo' }), ['solo']);

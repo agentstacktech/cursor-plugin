@@ -119,12 +119,25 @@ export async function planOperatorCloseParamsFromTail(projectId, tail, { prefetc
     throw Object.assign(new Error('node_id= and evidence= required'), { code: 'EARGS' });
   }
   let fromStatus = params.from_status ?? params.status;
-  if (!fromStatus && prefetchStatus) {
-    const { prefetchOperatorCloseContext } = await import('./mcpWgRun.mjs');
-    const ctx = await prefetchOperatorCloseContext(projectId, String(nodeId));
-    fromStatus = ctx.status;
-    if (params.if_match_revision === undefined && ctx.revision !== undefined) {
-      params.if_match_revision = ctx.revision;
+  if (prefetchStatus) {
+    try {
+      const { prefetchOperatorCloseContext } = await import('./mcpWgRun.mjs');
+      const ctx = await prefetchOperatorCloseContext(projectId, String(nodeId));
+      const live = ctx.status;
+      if (
+        fromStatus &&
+        live &&
+        String(fromStatus).trim().toLowerCase() !== String(live).trim().toLowerCase()
+      ) {
+        fromStatus = live;
+      } else if (!fromStatus) {
+        fromStatus = live;
+      }
+      if (params.if_match_revision === undefined && ctx.revision !== undefined) {
+        params.if_match_revision = ctx.revision;
+      }
+    } catch {
+      /* revision CAS still comes from wgPlanPatchBatch revision step */
     }
   }
   fromStatus = fromStatus ?? 'ready';
@@ -170,6 +183,15 @@ export function buildOperatorStuckVerifyHealOps(nodeId, { toStatus = 'ready' } =
   ];
   if (toStatus) {
     ops.push({ op: 'set', id: nid, status: String(toStatus) });
+  }
+  return ops;
+}
+
+export function buildArchiveOpsForChildIds(ids) {
+  const ops = [];
+  for (const raw of ids || []) {
+    const id = String(raw || '').trim();
+    if (id) ops.push({ op: 'archive', id });
   }
   return ops;
 }

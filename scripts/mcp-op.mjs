@@ -76,7 +76,7 @@ import {
   reportResolveManyStepsFromTail,
   reportResolveParamsFromTail,
 } from './lib/mcpDiagnosticsCli.mjs';
-import { ensureClaimAgentId } from './lib/mcpWgRun.mjs';
+import { ensureClaimAgentId, runOperatorParentRollup } from './lib/mcpWgRun.mjs';
 import {
   compactWorkNextParams,
   workNextParamsFromOperatorTail,
@@ -120,6 +120,7 @@ Commands:
   wg-unblock          all status=blocked → pending (+ gate_evidence=)
   wg-operator-close       operator_complete (node_id= evidence= [from_status=] [heal_stuck=true])
   wg-operator-close-many  same ops for many leaves (node_ids=a,b evidence= [from_status=ready])
+  wg-operator-parent-rollup  close children + parent; archive+retry on has_children (prod)
   report-resolve      diagnostics.report_update (report_id= summary=)
   report-resolve-many report_ids= or --report-ids-file + summary= or --note-file (one MCP execute batch; per-report diagnostics.report_update steps)
   wg-body             plan_get detail=body node_id=… max_depth=0
@@ -131,7 +132,7 @@ Commands:
   read-bootstrap      agentstack.read recipe mcp_read_bootstrap
   job-wait            job_id=… poll discovery.job_status
   tenant-diff|gates|promote|safe-cycle|tenant-snapshot  generation supply
-  describe            discovery.describe action=…
+  describe            discovery.describe action=… (alias discovery.get_action)
   report-prefill      diagnostics.report from packet hints
   ingest-orphans      diagnostics.reports.ingest_orphans
   reconcile-resolved-wg  diagnostics.reports.reconcile_resolved_wg_leaves (dry_run default)
@@ -359,7 +360,7 @@ async function main() {
       break;
     }
     case 'wg-operator-close': {
-      const prefetchStatus = !tail.some((a) => a.startsWith('from_status='));
+      const prefetchStatus = true;
       try {
         const patchResult = await runPlanPatchBatchWithCasRetry(
           async () => {
@@ -413,6 +414,25 @@ async function main() {
           console.error(
             'wg-operator-close-many requires node_ids=a,b,… evidence=<gate note> [from_status=ready]',
           );
+          process.exit(2);
+        }
+        throw err;
+      }
+    }
+    case 'wg-operator-parent-rollup': {
+      try {
+        const patchResult = await runOperatorParentRollup(projectId, tail, {
+          runSingleBatch,
+          runPlanPatchBatchWithCasRetry,
+          resolvePlanPatchBatch,
+          full,
+          phaseLog,
+        });
+        emitOpResult(patchResult.compact, { rollup: true });
+        return;
+      } catch (err) {
+        if (err?.code === 'EARGS') {
+          console.error('wg-operator-parent-rollup requires node_id=<parent> evidence=<note>');
           process.exit(2);
         }
         throw err;

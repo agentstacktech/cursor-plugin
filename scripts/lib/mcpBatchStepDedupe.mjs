@@ -1,6 +1,6 @@
 /**
  * Client-side duplicate step collapse (parity with shared/mcp/batch_step_dedupe.py).
- * Complements plan_get coalesce — same action+params fingerprint, keep first step.
+ * Complements plan_get coalesce — anonymous same action+params only; keep distinct step ids.
  */
 
 /**
@@ -12,7 +12,8 @@ export function dedupeBatchStepsInBatch(batch) {
     return { batch, dropped: 0 };
   }
 
-  const seen = new Set();
+  const seenIds = new Set();
+  const seenAnonFp = new Set();
   const next = [];
   let dropped = 0;
 
@@ -21,12 +22,22 @@ export function dedupeBatchStepsInBatch(batch) {
       next.push(step);
       continue;
     }
-    const fp = stepFingerprint(step);
-    if (seen.has(fp)) {
+    const id = String(/** @type {{ id?: string }} */ (step).id || '').trim();
+    if (id) {
+      if (seenIds.has(id)) {
+        dropped += 1;
+        continue;
+      }
+      seenIds.add(id);
+      next.push(step);
+      continue;
+    }
+    const fp = stepFingerprint(/** @type {{ action?: string; params?: Record<string, unknown> }} */ (step));
+    if (seenAnonFp.has(fp)) {
       dropped += 1;
       continue;
     }
-    seen.add(fp);
+    seenAnonFp.add(fp);
     next.push(step);
   }
 

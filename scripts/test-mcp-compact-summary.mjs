@@ -329,6 +329,36 @@ test('reconcile dry_run compact tolerates null candidate rows', () => {
   assert.deepEqual(c.summary.candidate_node_ids, ['pl-ok']);
 });
 
+test('agents.gates compact surfaces all_passed and failed gate names', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        steps: [
+          {
+            id: 'gates',
+            action: 'agents.gates',
+            status: 'success',
+            result: {
+              data: {
+                all_passed: false,
+                gates: [
+                  { name: 'schema', passed: true },
+                  { name: 'lifecycle', passed: false, detail: 'draft_not_promotable' },
+                ],
+                recovery_hint: 'Run agents.gates',
+              },
+            },
+          },
+        ],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.steps[0].summary.all_passed, false);
+  assert.deepEqual(c.steps[0].summary.failed_gates, ['lifecycle']);
+});
+
 test('work_next compact tolerates null next_work (JS typeof null)', () => {
   const c = compactExecuteSummary(
     {

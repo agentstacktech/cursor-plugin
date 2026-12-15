@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import {
   compactWorkNextParams,
   revisionOnlyPlanGetParams,
+  workNextParamsFromOperatorTail,
 } from './mcpWgPresets.mjs';
 
 const INTAKE_ARTIFACT_MAX_AGE_MS = 45 * 60 * 1000;
@@ -216,11 +217,14 @@ export function platformIntakeTailBatch(pid = 1) {
   };
 }
 
-/** Tail step ids for wire filtering / collectionOk (includes optional ingest_probe). */
+/** Tail step ids for wire filtering / collectionOk — mirrors platformIntakeTailBatch(). */
 export function intakeTailStepIds() {
-  const ids = ['plan', 'reports'];
-  if (intakeIngestDryRunProbeEnabled()) {
-    ids.push('ingest_probe');
+  const ids = ['plan'];
+  if (!intakeSkipBacklogSummary()) {
+    ids.push('reports');
+    if (intakeIngestDryRunProbeEnabled()) {
+      ids.push('ingest_probe');
+    }
   }
   ids.push('wg');
   return ids;
@@ -308,6 +312,10 @@ export function stepFromCliTokens(tokens) {
     const key = t.slice(0, eq).trim();
     const raw = t.slice(eq + 1);
     params[key] = coerceScalar(raw);
+  }
+  if (action === 'agents.work_next') {
+    const pid = Number(params.project_id || 1) || 1;
+    Object.assign(params, workNextParamsFromOperatorTail(pid, params));
   }
   return { id: action.replace(/\./g, '_'), action, params };
 }

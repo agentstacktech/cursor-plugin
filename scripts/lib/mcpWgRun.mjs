@@ -13,6 +13,12 @@ import {
 import { timeoutMsForAction } from './mcpOpTimeout.mjs';
 import { operatorBatchOptions } from './mcpOpPresets.mjs';
 import { wgPlanRevisionBatch } from './mcpWgPresets.mjs';
+import { paramsFromTail } from './mcpOpParams.mjs';
+import {
+  buildArchiveOpsForChildIds,
+  buildOperatorCloseOpsForIds,
+  planOperatorCloseParamsFromTail,
+} from './mcpWorkGraphCli.mjs';
 
 function defaultClaimAgentIdFromList(data) {
   const items = data?.items ?? data?.agents;
@@ -219,6 +225,148 @@ export async function ensureClaimAgentId(projectId, params, label) {
  * @param {number} projectId
  * @param {string} nodeId
  */
+/** Execution child ids under a parent (cards slice, max_depth 2). */
+export async function prefetchOperatorParentChildIds(projectId, parentId) {
+  const pid = String(parentId || '').trim();
+  if (!pid) {
+    const err = new Error('node_id required');
+    err.code = 'EARGS';
+    throw err;
+  }
+  const raw = await executeBatch(
+    {
+      context: { project_id: projectId },
+      options: operatorBatchOptions('prefetch parent children'),
+      steps: [
+        {
+          id: 'slice',
+          action: 'agents.plan_get',
+          params: {
+            project_id: projectId,
+            node_id: pid,
+            max_depth: 2,
+            detail: 'cards',
+            limit: 32,
+          },
+        },
+      ],
+    },
+    { timeoutMs: timeoutMsForAction('agents.plan_get') },
+  );
+  const steps = responseSteps(raw);
+  for (const step of steps) {
+    if (step?.action !== 'agents.plan_get' || step?.status !== 'success') continue;
+    const data = stepResultData(step);
+    const roots = data?.task_list?.tasks ?? data?.tasks ?? [];
+    const out = [];
+    const walk = (nodes) => {
+      for (const row of nodes || []) {
+        if (!row || typeof row !== 'object') continue;
+        const id = String(row.id || '').trim();
+        const parent = String(row.parent_id || '').trim();
+        if (parent === pid && id) out.push(id);
+        if (Array.isArray(row.children) && row.children.length) walk(row.children);
+      }
+    };
+    walk(roots);
+    for (const row of roots) {
+      if (!row || typeof row !== 'object') continue;
+      if (String(row.id || '').trim() !== pid) continue;
+      if (Array.isArray(row.children)) {
+        for (const ch of row.children) {
+          const cid = String(ch?.id || '').trim();
+          if (cid) out.push(cid);
+        }
+      }
+    }
+    return [...new Set(out.filter(Boolean))];
+  }
+  return [];
+}
+
+/**
+ * Prod rollup: close open children → parent close → archive children + parent on has_children.
+ */
+export async function runOperatorParentRollup(
+  projectId,
+  tail,
+  { runSingleBatch, runPlanPatchBatchWithCasRetry, resolvePlanPatchBatch, full, phaseLog },
+) {
+  const params = paramsFromTail(projectId, tail);
+  const parentId = String(params.node_id || '').trim();
+  const evidence = params.evidence ?? params.completion_note ?? params.gate_evidence;
+  if (!parentId || !evidence) {
+    const err = new Error('node_id= and evidence= required');
+    err.code = 'EARGS';
+    throw err;
+  }
+  const childIds = await prefetchOperatorParentChildIds(projectId, parentId);
+  const fromChild = params.from_status ?? params.status ?? 'pending';
+  let fromParent = params.from_status ?? params.status ?? 'pending';
+  try {
+    const ctx = await prefetchOperatorCloseContext(projectId, parentId);
+    fromParent = params.from_status ?? params.status ?? ctx.status ?? fromParent;
+  } catch (prefErr) {
+    phaseLog(
+      `parent-rollup: close-context prefetch skipped (${prefErr?.code || prefErr?.message || prefErr})`,
+    );
+  }
+
+  if (childIds.length) {
+    const closeOps = buildOperatorCloseOpsForIds(childIds, evidence, { fromStatus: fromChild });
+    if (closeOps.length && closeOps.length <= 48) {
+      phaseLog(`parent-rollup: closing ${childIds.length} child row(s)`);
+      await runPlanPatchBatchWithCasRetry(
+        () =>
+          resolvePlanPatchBatch(
+            projectId,
+            { ops: closeOps, evidence },
+            'mcp-op wg-operator-parent-rollup children',
+          ),
+        runSingleBatch,
+        { full, phaseLog, label: 'parent-rollup-children' },
+      );
+    }
+  }
+
+  const tryParent = async (label) => {
+    const closeParams = await planOperatorCloseParamsFromTail(projectId, tail, {
+      prefetchStatus: true,
+    });
+    closeParams.from_status = fromParent;
+    return runPlanPatchBatchWithCasRetry(
+      () => resolvePlanPatchBatch(projectId, closeParams, label),
+      runSingleBatch,
+      { full, phaseLog, label: 'parent-rollup-parent' },
+    );
+  };
+
+  let parentResult = await tryParent('mcp-op wg-operator-parent-rollup parent');
+  const patchStep = parentResult.raw?.data?.steps?.find((s) => s.id === 'patch') ??
+    parentResult.raw?.steps?.find((s) => s.id === 'patch');
+  const parentFail =
+    patchStep &&
+    (patchStep.ok === false ||
+      String(patchStep.status || '').toLowerCase() !== 'success' ||
+      patchStep.error_code === 'has_children');
+  if (parentFail && childIds.length) {
+    phaseLog('parent-rollup: has_children — archive terminal children then retry parent');
+    const archOps = buildArchiveOpsForChildIds(childIds);
+    await runPlanPatchBatchWithCasRetry(
+      () =>
+        resolvePlanPatchBatch(
+          projectId,
+          { ops: archOps },
+          'mcp-op wg-operator-parent-rollup archive',
+        ),
+      runSingleBatch,
+      { full, phaseLog, label: 'parent-rollup-archive' },
+    );
+    parentResult = await tryParent('mcp-op wg-operator-parent-rollup parent-retry');
+  }
+  return parentResult;
+}
+
 export async function prefetchOperatorCloseContext(projectId, nodeId) {
   const nid = String(nodeId || '').trim();
   if (!nid) {
@@ -259,6 +407,10 @@ export async function prefetchOperatorCloseContext(projectId, nodeId) {
     if (revision !== undefined) {
       return { revision, status: status ?? 'ready' };
     }
+  }
+  const revFallback = planRevisionFromExecute(raw);
+  if (revFallback !== undefined) {
+    return { revision: revFallback, status: 'ready' };
   }
   throwRevisionPrefetchError(raw);
 }

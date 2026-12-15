@@ -47,6 +47,27 @@ function pick(obj, keys) {
   return out;
 }
 
+const EXECUTE_TIMING_KEYS = [
+  'ingress_ms',
+  'hydrate_ms',
+  'preflight_ms',
+  'run_steps_ms',
+  'serialize_ms',
+  'acquire_wait_ms',
+  'batch_gate_ms',
+  'event_loop_lag_ms',
+];
+
+function compactExecuteTimings(executeResponse) {
+  const raw =
+    executeResponse?.timings ??
+    executeResponse?.data?.timings ??
+    executeResponse?.data?.summary?.timings;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const picked = pick(raw, EXECUTE_TIMING_KEYS);
+  return Object.keys(picked).length > 0 ? picked : undefined;
+}
+
 function inboxSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   if (typeof data.poll_status === 'string') {
@@ -242,6 +263,18 @@ const BY_ACTION = {
     pick(data, ['revision', 'content_hash', 'applied', 'ops_applied']),
   'agents.plan_apply_proposal': (data) =>
     pick(data, ['revision', 'applied', 'proposal_id']),
+  'agents.gates': (data) => {
+    if (!data || typeof data !== 'object') return { raw: true };
+    const gates = Array.isArray(data.gates) ? data.gates : [];
+    const failed = gates.filter((g) => g && g.passed === false).map((g) => g.name || g.detail);
+    return {
+      all_passed: data.all_passed,
+      failed_gates: failed.length ? failed : undefined,
+      recovery_hint: data.recovery_hint,
+    };
+  },
+  'agents.promote': (data) =>
+    pick(data, ['success', 'gates', 'reason', 'recovery_hint']),
   'diagnostics.reports.backlog_summary': backlogSummary,
   'diagnostics.reports.ingest_orphans': backlogSummary,
   'diagnostics.reports.list': (data) => {
@@ -250,6 +283,7 @@ const BY_ACTION = {
     if (!Array.isArray(rows)) return pick(data, ['count', 'total']);
     return {
       count: data.count ?? rows.length,
+      ...(data.tombstones_filtered ? { tombstones_filtered: data.tombstones_filtered } : {}),
       top: rows.slice(0, 5).map((r) => ({
         report_id: r.report_id ?? r.id,
         severity: r.severity,
@@ -420,11 +454,13 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
         ) {
           dataForSummary.next_actions = executeResponse.next_actions;
         }
+        const timings = compactExecuteTimings(executeResponse);
         return {
           ok: true,
           ...(wgPartial ? { partial_success: true } : {}),
           collapsed: true,
           summary: collapsedDataSummary(dataForSummary),
+          ...(timings ? { timings } : {}),
           ...(wgPartial && executeResponse?.recovery_hint
             ? { recovery_hint: executeResponse.recovery_hint }
             : {}),
@@ -438,10 +474,12 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
         (Array.isArray(executeResponse?.steps) ? executeResponse.steps[0] : null);
       const stepPayload = single?.result ?? single?.data;
       if (stepPayload && typeof stepPayload === 'object') {
+        const timings = compactExecuteTimings(executeResponse);
         return {
           ok: true,
           collapsed: true,
           summary: collapsedDataSummary(stepPayload),
+          ...(timings ? { timings } : {}),
         };
       }
       const hoisted = {};
@@ -537,6 +575,7 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
           failed: compactSteps.filter((s) => !s.ok).length,
         }
       : undefined);
+  const timings = compactExecuteTimings(executeResponse);
   return {
     ok,
     partial_success: executeResponse?.partial_success,
@@ -548,5 +587,6 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
     recovery_hint: failedMeta.recovery_hint,
     summary: batchSummary,
     steps: compactSteps,
+    ...(timings ? { timings } : {}),
   };
 }

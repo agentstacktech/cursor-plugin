@@ -107,6 +107,12 @@ const STRING_CLI_PARAM_KEYS = new Set([
   'speaker',
   'source_agent_id',
   'idempotency_key',
+  // Opaque storage ids (leading zeros) — must not pass through numeric CLI coercion.
+  'file_id',
+  'storage_file_id',
+  'host_file_id',
+  'asset_id',
+  'attachment_file_id',
 ]);
 
 function coerceCliParamValue(raw, key = '') {
@@ -252,6 +258,9 @@ function parseArgs(argv) {
       planExecuteMode = true;
       continue;
     }
+    if (a === '--force-scope' || a === '--no-auto-split' || a === '--split-hosting-puts') {
+      continue;
+    }
     if (a === '--params-file' && argv[i + 1]) {
       paramsFile = argv[++i];
       continue;
@@ -330,7 +339,7 @@ async function loadBatch({
     ...params,
   };
   if (projectId && Number.isFinite(projectId)) {
-    params = normalizeStepParams(projectId, params);
+    params = normalizeStepParams(projectId, params, action);
   }
   const options = { stopOnError: true };
   if (executionIntent) {
