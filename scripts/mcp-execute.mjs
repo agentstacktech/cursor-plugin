@@ -113,6 +113,8 @@ const STRING_CLI_PARAM_KEYS = new Set([
   'host_file_id',
   'asset_id',
   'attachment_file_id',
+  'report_id',
+  'report_ids',
 ]);
 
 function coerceCliParamValue(raw, key = '') {
