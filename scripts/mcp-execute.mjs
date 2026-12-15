@@ -181,7 +181,22 @@ function parseKeyValueRestParams(rest, { paramsIdx = -1 } = {}) {
       continue;
     }
     const key = t.slice(0, eq).trim();
-    if (key) out[key] = coerceCliParamValue(t.slice(eq + 1), key);
+    if (!key) {
+      i += 1;
+      continue;
+    }
+    let val = coerceCliParamValue(t.slice(eq + 1), key);
+    if (
+      key === 'report_ids' &&
+      typeof val === 'string' &&
+      val.includes(',')
+    ) {
+      val = val
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    out[key] = val;
     i += 1;
   }
   return out;
