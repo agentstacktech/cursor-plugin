@@ -154,7 +154,7 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `capability_mismatch` | agents.ensure_agent create=false (H5) then create=true, or plan_propose mode=repair_plan |
 | `verification_failed` | agents.plan_recovery_scan → plan_propose mode=repair_plan |
 | `fully_provisionable` | ensure_agent create=false (H5) then create=true (preferred over create_from_template) |
-| `generation_fork_required` | auto_generation_mode on — call generation.fork (or omit env_uuid for MCP auto-fork), then retry with env_uuid from receipt on home=project |
+| `generation_fork_required` | auto_generation_mode on — retry the domain mutate with project_id only (server auto-forks); manual generation.fork with params.project_id is optional. After mutate read sandbox_landing.env_uuid for diff_vs_prod / promote. |
 | `work_next_hydrate_failed` | Work-graph hydrate failed — run agents.work_next with repair=true and detail=compact; on preflight failures narrow batch targets; on discovery failures narrow scope or defer hydrate. |
 | `supersede_in_progress` | agents.plan_get then wait/retry — in-progress node cannot be superseded without options.force_supersede_in_progress (retryable) |
 | `unknown_skill_id` | Fix node skill_ids to ecosystem catalog (agents.skills_list); use rag.retrieval / rag.ingest_acceptance — not MCP action names; re-run plan_propose after enrich |
