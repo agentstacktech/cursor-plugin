@@ -270,6 +270,7 @@ export function platformIntakeWhoamiInboxTailBatch(pid = 1) {
   };
 }
 
+/** Deprecated when prod has `bots.bus.inbox_operator_intake` — single-flight intake uses `platformIntakePhasedBatch` only. */
 function legacyInboxFallbackSteps(pid) {
   return OPERATOR_HANDLES.map((handle) => ({
     id: `inbox-${handle}`,

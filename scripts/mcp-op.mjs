@@ -28,6 +28,7 @@ import {
   runSingleBatch,
   singleActionBatch,
 } from './lib/mcpOpBatch.mjs';
+import { workNextOperatorHints } from './lib/mcpWorkNextOperatorHints.mjs';
 import { pollMcpJobUntilTerminal } from './lib/mcpJobWait.mjs';
 import {
   executeRawFailedWithPlanRevisionConflict,
@@ -884,7 +885,8 @@ async function main() {
   }
 
   const { compact } = await runSingleBatch(batch, { full });
-  emitOpResult(compact);
+  const wnHints = workNextOperatorHints(compact);
+  emitOpResult(compact, wnHints);
 }
 
 main().catch((err) => {
