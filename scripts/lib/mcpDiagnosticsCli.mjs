@@ -70,6 +70,58 @@ export async function reportResolveParamsFromTail(projectId, tail) {
   };
 }
 
+export function reportLinkParamsFromTail(projectId, tail) {
+  const params = paramsFromTail(projectId, tail);
+  const rid = String(params.report_id || '').trim();
+  const planTaskId = String(
+    params.plan_task_id || params.node_id || '',
+  ).trim();
+  if (!rid) {
+    throw Object.assign(new Error('report_id= required'), { code: 'EARGS' });
+  }
+  if (!planTaskId) {
+    throw Object.assign(
+      new Error('plan_task_id= or node_id= required (WG slug or rpt-rpt_…)'),
+      { code: 'EARGS' },
+    );
+  }
+  const out = {
+    project_id: Number(projectId),
+    report_id: rid,
+    plan_task_id: planTaskId,
+  };
+  return out;
+}
+
+/** preflight.check(action=…) → report_link_wg — correct operator mesh params. */
+export function reportLinkBatch(projectId, linkParams, { skipPreflight = false } = {}) {
+  const pid = Number(projectId);
+  const steps = [];
+  if (!skipPreflight) {
+    steps.push({
+      id: 'preflight-report-link',
+      action: 'preflight.check',
+      params: {
+        project_id: pid,
+        action: 'diagnostics.report_link_wg',
+        action_params: {
+          report_id: linkParams.report_id,
+          plan_task_id: linkParams.plan_task_id,
+        },
+      },
+    });
+  }
+  steps.push({
+    id: 'report-link',
+    action: 'diagnostics.report_link_wg',
+    params: { project_id: pid, ...linkParams },
+  });
+  return {
+    context: { project_id: pid },
+    steps,
+  };
+}
+
 export async function reportResolveManyStepsFromTail(projectId, tail) {
   const peeled = peelArgvFlags(tail, REPORT_IDS_FILE);
   const params = paramsFromTail(projectId, peeled.rest);

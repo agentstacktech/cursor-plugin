@@ -76,8 +76,18 @@ export function timeoutMsForAction(action) {
   }
   if (id === 'diagnostics.report_update') {
     return Math.max(
-      20_000,
-      Number(process.env.AGENTSTACK_MCP_REPORT_UPDATE_TIMEOUT_MS || 75_000),
+      heavyOperatorTimeoutMs(),
+      Number(process.env.AGENTSTACK_MCP_REPORT_UPDATE_TIMEOUT_MS || 120_000),
+    );
+  }
+  if (
+    id === 'diagnostics.reports.backfill_refs_from_links' ||
+    id === 'diagnostics.reports.reconcile_open_manifest' ||
+    id.startsWith('diagnostics.reports.reconcile')
+  ) {
+    return Math.max(
+      heavyOperatorTimeoutMs(),
+      Number(process.env.AGENTSTACK_MCP_REPORT_BACKFILL_TIMEOUT_MS || 240_000),
     );
   }
   if (BUS_NOTIFY_ACTIONS.has(id)) {

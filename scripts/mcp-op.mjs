@@ -76,6 +76,8 @@ import {
 import {
   reportResolveManyStepsFromTail,
   reportResolveParamsFromTail,
+  reportLinkParamsFromTail,
+  reportLinkBatch,
 } from './lib/mcpDiagnosticsCli.mjs';
 import { ensureClaimAgentId, runOperatorParentRollup } from './lib/mcpWgRun.mjs';
 import {
@@ -124,6 +126,7 @@ Commands:
   wg-operator-parent-rollup  close children + parent; archive+retry on has_children (prod)
   report-resolve      diagnostics.report_update (report_id= summary=)
   report-resolve-many report_ids= or --report-ids-file + summary= or --note-file (one MCP execute batch; per-report diagnostics.report_update steps)
+  report-link           preflight.check(action=report_link_wg) → diagnostics.report_link_wg (report_id= plan_task_id=|node_id=)
   wg-body             plan_get detail=body node_id=… max_depth=0
   plan-execute        agents.plan_execute (plan_execute_mode)
   repair-plan         propose+apply (mode=repair_plan|decompose_node|…) node_id=…
@@ -479,6 +482,24 @@ async function main() {
       });
       if (raw?.steps?.[0]?.status === 'failed') process.exitCode = 1;
       return;
+    }
+    case 'report-link': {
+      let linkParams;
+      try {
+        linkParams = reportLinkParamsFromTail(projectId, tail);
+      } catch (err) {
+        if (err?.code === 'EARGS') {
+          console.error(err.message);
+          process.exit(2);
+        }
+        throw err;
+      }
+      const skipPf = String(process.env.AGENTSTACK_MCP_SKIP_REPORT_LINK_PREFLIGHT || '') === '1';
+      batch = {
+        ...reportLinkBatch(projectId, linkParams, { skipPreflight: skipPf }),
+        options: operatorBatchOptions('mcp-op report-link'),
+      };
+      break;
     }
     case 'report-resolve': {
       let params;
