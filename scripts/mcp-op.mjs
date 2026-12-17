@@ -76,6 +76,7 @@ import {
 import {
   reportResolveManyStepsFromTail,
   reportResolveParamsFromTail,
+  reportResolveBatch,
   reportLinkParamsFromTail,
   reportLinkBatch,
 } from './lib/mcpDiagnosticsCli.mjs';
@@ -124,7 +125,7 @@ Commands:
   wg-operator-close       operator_complete (node_id= evidence= [from_status=] [heal_stuck=true])
   wg-operator-close-many  same ops for many leaves (node_ids=a,b evidence= [from_status=ready])
   wg-operator-parent-rollup  close children + parent; archive+retry on has_children (prod)
-  report-resolve      diagnostics.report_update (report_id= summary=)
+  report-resolve      preflight.check(action=report_update) → diagnostics.report_update (report_id= summary=)
   report-resolve-many report_ids= or --report-ids-file + summary= or --note-file (one MCP execute batch; per-report diagnostics.report_update steps)
   report-link           preflight.check(action=report_link_wg) → diagnostics.report_link_wg (report_id= plan_task_id=|node_id=)
   wg-body             plan_get detail=body node_id=… max_depth=0
@@ -512,12 +513,11 @@ async function main() {
         }
         throw err;
       }
-      batch = singleActionBatch(
-        'diagnostics.report_update',
-        params,
-        projectId,
-        'mcp-op report-resolve',
-      );
+      const skipPf = String(process.env.AGENTSTACK_MCP_SKIP_REPORT_LINK_PREFLIGHT || '') === '1';
+      batch = {
+        ...reportResolveBatch(projectId, params, { skipPreflight: skipPf }),
+        options: operatorBatchOptions('mcp-op report-resolve'),
+      };
       break;
     }
     case 'report-resolve-many': {

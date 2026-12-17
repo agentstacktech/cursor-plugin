@@ -70,6 +70,35 @@ export async function reportResolveParamsFromTail(projectId, tail) {
   };
 }
 
+/** preflight.check(action=…) → report_update — fail fast when Postgres circuit is open. */
+export function reportResolveBatch(projectId, resolveParams, { skipPreflight = false } = {}) {
+  const pid = Number(projectId);
+  const steps = [];
+  if (!skipPreflight) {
+    steps.push({
+      id: 'preflight-report-resolve',
+      action: 'preflight.check',
+      params: {
+        project_id: pid,
+        action: 'diagnostics.report_update',
+        action_params: {
+          report_id: resolveParams.report_id,
+          status: resolveParams.status,
+        },
+      },
+    });
+  }
+  steps.push({
+    id: 'report-resolve',
+    action: 'diagnostics.report_update',
+    params: { project_id: pid, ...resolveParams },
+  });
+  return {
+    context: { project_id: pid },
+    steps,
+  };
+}
+
 export function reportLinkParamsFromTail(projectId, tail) {
   const params = paramsFromTail(projectId, tail);
   const rid = String(params.report_id || '').trim();
