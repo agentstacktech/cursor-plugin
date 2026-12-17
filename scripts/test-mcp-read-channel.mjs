@@ -13,8 +13,16 @@ async function main() {
   };
   const res = await executeReadBatch(body, { timeoutMs: 60_000 });
   assert.ok(res && res.ok !== false, `read channel failed: ${JSON.stringify(res).slice(0, 400)}`);
-  const steps = res.result?.steps ?? res.json?.result?.steps ?? res.steps;
-  assert.ok(Array.isArray(steps) && steps.length > 0, 'expected steps in read response');
+  const steps =
+    res.result?.steps ?? res.json?.result?.steps ?? res.steps ?? res.data?.steps;
+  const compactSingle =
+    res.envelope === 'compact' &&
+    (res.succeeded_count >= 1 || res.summary?.succeeded >= 1) &&
+    res.data?.pong === true;
+  assert.ok(
+    (Array.isArray(steps) && steps.length > 0) || compactSingle,
+    'expected steps or compact read success (system.ping data.pong)',
+  );
   console.log('OK mcp-read-channel system.ping');
 }
 
