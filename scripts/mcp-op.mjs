@@ -142,7 +142,7 @@ Commands:
   report-prefill      diagnostics.report from packet hints
   ingest-orphans      diagnostics.reports.ingest_orphans
   reconcile-projection  diagnostics.reports.reconcile_projections (target=open_manifest|… dry_run default)
-  reconcile-resolved-wg  diagnostics.reports.reconcile_resolved_wg_leaves (dry_run default)
+  reconcile-resolved-wg  reconcile_projections target=resolved_wg_leaves (dry_run default)
   hosting-status|hosting-journal  hosting git journal
   switch-project      auth.switch_project (apply_bearer only)
   batch-resume        --file envelope.json replay from failed_step_index
@@ -765,10 +765,11 @@ async function main() {
     case 'reconcile-resolved-wg': {
       const rr = paramsFromTail(projectId, tail);
       if (rr.dry_run === undefined) rr.dry_run = true;
+      rr.target = 'resolved_wg_leaves';
       const { stampIntakeMutateSemantic } = await import('./lib/mcpIntakeSemanticAnchor.mjs');
       batch = stampIntakeMutateSemantic(
         singleActionBatch(
-          'diagnostics.reports.reconcile_resolved_wg_leaves',
+          'diagnostics.reports.reconcile_projections',
           rr,
           projectId,
           'mcp-op reconcile-resolved-wg',
