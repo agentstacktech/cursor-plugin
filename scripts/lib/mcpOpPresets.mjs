@@ -189,10 +189,38 @@ function intakeRecentArtifactReportsClear() {
     const ob = raw.orphan_backlog || {};
     const orphan = ob.orphan_count;
     const open = ob.open_count;
-    return orphan === 0 && open === 0;
+    if (orphan !== 0 || open !== 0) return false;
+    const wg = readArtifactPlanWorkGraphPressure(raw);
+    if (wg) return false;
+    return true;
   } catch {
     return false;
   }
+}
+
+/** When WG has blocked/wip/in_progress pressure, keep work_next on intake tail even if reports are clear. */
+function readArtifactPlanWorkGraphPressure(raw) {
+  try {
+    const steps = raw?.execute?.steps ?? raw?.steps ?? [];
+    for (const s of steps) {
+      const summary = s?.result?.data?.summary ?? s?.summary;
+      if (!summary || summary.kind !== 'agents.plan_get') continue;
+      const counts = summary.summary?.counts_by_status ?? summary.counts_by_status ?? {};
+      const blocked = Number(counts.blocked || 0);
+      const wip = Number(summary.summary?.wip ?? summary.wip ?? 0);
+      const inProgress = Number(counts.in_progress || 0);
+      if (blocked > 0 || wip > 0 || inProgress > 0) return true;
+    }
+    const plan = raw?.plan_summary?.counts_by_status;
+    if (plan) {
+      const blocked = Number(plan.blocked || 0);
+      const inProgress = Number(plan.in_progress || 0);
+      if (blocked > 0 || inProgress > 0) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
 }
 
 /** Omit rank_only work_next on intake tail when last artifact shows zero open + zero orphan. */
