@@ -49,6 +49,13 @@ async function resolveReportSummary(params, peeled) {
     const text = await readFile(peeled.noteFile, 'utf8');
     return capReportResolveSummary(text);
   }
+  const summaryPath = String(
+    params.summary_file ?? params['summary-file'] ?? '',
+  ).trim();
+  if (summaryPath) {
+    const text = await readFile(summaryPath, 'utf8');
+    return capReportResolveSummary(text);
+  }
   throw Object.assign(
     new Error('summary= or --note-file required (resolution evidence for manifest)'),
     { code: 'EARGS' },
