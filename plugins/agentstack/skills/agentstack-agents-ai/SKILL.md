@@ -101,7 +101,7 @@ Reuse the same `workflow_run_id` for every step in one session. Honor `allowed_a
 ## Work graph plane chooser
 
 <!-- BEGIN:AUTOGEN-PLANE-CHOOSER-AGENTS-AI -->
-Plan graph: agents.plan_get with project_id. Next leaf: agents.work_next — read dependency_ready vs execution_ready separately. dependency_ready=false means wait on deps; execution_ready=false with dependency_ready=true means fleet/provision. Draft changes: agents.plan_propose then agents.plan_apply_proposal (same env_uuid). Claim: agents.plan_claim with if_match_revision from plan_get. Blocked with templates: agents.ensure_agent (preferred) then agents.create_from_template — not a second custom resolver.
+Plan graph: agents.plan_get with project_id. Next leaf: agents.work_next — read dependency_ready vs execution_ready separately. dependency_ready=false means wait on deps; execution_ready=false with dependency_ready=true means fleet/provision. Draft changes: agents.plan_propose then agents.plan_apply_proposal (same env_uuid). Claim: exclusive lease via agents.plan_claim (if_match_revision from plan_get) only after full eligibility — rank_only claim_allowed=false does not reserve the leaf. Blocked with templates: agents.ensure_agent (preferred) then agents.create_from_template — not a second custom resolver.
 
 **Discovery rank:** Team-create goals (agents.team.create): discovery rank demotes integrations.* — prefer agents.team.create / agents.orchestrate / agents.plan_* over integrations.oauth_begin.
 <!-- END:AUTOGEN-PLANE-CHOOSER-AGENTS-AI -->
@@ -149,6 +149,9 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `node_not_found` | agents.plan_get include_claimable=true — node_id absent from graph slice |
 | `node_not_eligible` | agents.plan_get on the same home — node failed evaluate_work_eligibility; agents.work_next handoff=true and follow recovery.next_actions |
 | `plan_claim_owner_conflict` | agents.work_next handoff=true — another operator holds the lease |
+| `claim_unavailable` | can_claim is false and no other blocked_reason — full eligibility poll (include_execution_eligibility=true); do not plan_claim from rank_only |
+| `execution_not_ready` | dependency or fleet not ready — read execution_ready vs dependency_ready; provision or wait; do not plan_claim until can_claim |
+| `verification_pending` | status=verifying - the independent qa_engineer/verifier claims the node, reviews evidence, and completes verification with plan_execute; do not add a second specialist lease |
 | `role_mismatch` | work_next handoff=true node_id=… — do not retry same agent |
 | `specialization_mismatch` | work_next handoff=true — follow recovery.next_actions |
 | `capability_mismatch` | agents.ensure_agent create=false (H5) then create=true, or plan_propose mode=repair_plan |
@@ -197,7 +200,6 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `already_claimed` | agents.work_next — check in_progress lease (H11); handoff if wrong agent; plan_reclaim_stale if stale |
 | `not_executable` | kind note and catalog are memory, not work. Do not plan_claim them. Claim a task, step, or issue on the same home. |
 | `status_not_claimable` | agents.plan_get on the same home. Claim pending, ready, verifying (QA / verification lane — qa_engineer with can_verify), or in_progress when the lease expired. |
-| `verification_pending` | status=verifying — agents.plan_claim with qa_engineer / verifier fleet (review evidence; independent reviewer policy still applies). |
 | `projection_empty_see_summary` | Unscoped plan_get detail=compact omits task rows by wire budget — read summary.counts_by_status or pass node_id + max_depth 1..2 for a subtree. |
 | `skill_mismatch` | agents.work_next handoff=true — skill_ids mismatch; follow recovery.next_actions |
 | `missing_capability` | agents.ensure_agent create=false (H5) then create=true, or plan_propose mode=repair_plan |
@@ -239,8 +241,8 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `waiting_for_approval` | Run status waiting_for_approval — agents.approve_run with approval_artifact_hash from run_detail. |
 | `energy_denied` | Insufficient builder_energy before agents.run — energy.get_balance then payments.create intent=energy_pack; follow packet.next_action. |
 | `agent_daily_cap` | Agent per_day_cap hit — patch AgentSpec.energy or wait for UTC day rollover. |
-| `batch_project_scope_leak` | A failed MCP batch step with params.project_id does not retarget later steps — only auth.switch_project may promote batch context.project_id. Re-bind context.project_id before mutations if a step used a probe pid. |
-| `workflow_scope_leak` | Batch step params.project_id disagrees with MCP context.project_id — fix the batch, not the work graph: ecosystem bus uses project_id=1 on bots.bus.* while context may be a tenant pin; StackScript/generation steps carry the subject tenant in params; omit duplicate project_id on global reads or align context via auth.switch_project. Run preflight.check — do not plan_heal_leaf or repair_plan for this error. |
+| `batch_project_scope_leak` | A failed MCP batch step with params.project_id does not retarget later steps — rebuild later step scopes from the bound context and verify target membership before project writes. Use auth.switch_project only when required_client_action explicitly requests an eligible handoff. |
+| `workflow_scope_leak` | Batch step params.project_id disagrees with MCP context.project_id — fix the batch, not the work graph: ecosystem bus uses project_id=1 on bots.bus.* while context may be a tenant pin; StackScript/generation steps carry the subject tenant in params; omit duplicate project_id on global reads. Verify target membership before project writes; use auth.switch_project only when required_client_action explicitly requests an eligible handoff. Run preflight.check — do not plan_heal_leaf or repair_plan for this error. |
 | `workflow_batch_bind_failed` | agents.reconcile_binding repair=true — guidance bind failed; check member row / session |
 | `workflow_batch_context_bind_failed` | agents.reconcile_binding repair=true — batch context bind failed |
 | `workflow_state_key_stamp_failed` | agents.reconcile_binding repair=true — workflow_state_key stamp failed |
@@ -267,7 +269,7 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 **Ladder detail:**
 - **Pick next work:** agents.work_next — read dependency_ready (structural) vs execution_ready (fleet) separately; blocked_work.execution_summary + instruction_packet.execution_summary; dependency_ready=false → wait deps; execution_ready=false with deps ok → provision before claim
 - **Draft / decompose (optional):** agents.plan_propose → validation.plan_valid + execution.execution_summary → agents.plan_apply_proposal (same env_uuid and validation_mode); persist_unexecutable for intake-only (H8); plan_process_backlog auto_apply=off; facet_repair bounded max 2 (H9); planning_artifact evidence-only (H10)
-- **Claim + execute:** agents.plan_claim — CAS revision; role_mismatch → handoff not retry loop → agents.plan_execute — only after claim; attach evidence for completion_predicates; ensure_agent create=false then create=true when provision_required (H5/H7)
+- **Claim + execute:** agents.plan_claim — exclusive lease (parallel agents); CAS revision; skip when claim_allowed=false; role_mismatch → handoff not retry loop → agents.plan_execute — only after claim; attach evidence for completion_predicates; ensure_agent create=false then create=true when provision_required (H5/H7)
 - **Verify + recover:** completion not_evaluable ≠ passed; verification_failed → agents.plan_compaction_preview → agents.plan_heal_leaf (dry_run then apply) — spill_incomplete or plan_graph_too_large; agents.plan_recovery_scan — verification_failed candidates + stale claims; optional env_uuid; agents.plan_propose mode=repair_plan — target node_id; allow_generic_acceptance repair-only; agents.plan_apply_proposal — same env_uuid as propose on sandbox forks; agents.work_next handoff=true node_id=… — re-resolve after repair or provision; diagnostics reconcile
 <!-- END:AUTOGEN-CLOSED-LOOP-AGENTS-AI -->
 

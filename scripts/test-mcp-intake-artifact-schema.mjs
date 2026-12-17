@@ -239,15 +239,28 @@ test('skip backlog tail without reports step is not missing and labels skip_orph
   const prev = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
   process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
   try {
+    writeFileSync(
+      INTAKE_ARTIFACT_PATH,
+      JSON.stringify({
+        ok: true,
+        project_id: 1,
+        polled_at: new Date(0).toISOString(),
+        graph_revision: 0,
+        orphan_backlog: { orphan_count_source: 'skip_orphan_zero', orphan_count: null },
+      }),
+      'utf8',
+    );
     const view = {
       steps: [
         { id: 'plan', action: 'agents.plan_get', status: 'success' },
         { id: 'wg', action: 'agents.work_next', status: 'success' },
       ],
     };
-    assert.equal(intakeBacklogMetricsMissing(view), false);
+    assert.equal(intakeBacklogMetricsMissing(view), true);
     const fields = buildIntakeArtifactFields(view, 1);
+    assert.equal(fields.orphan_backlog.orphan_count, null);
     assert.equal(fields.orphan_backlog.orphan_count_source, 'skip_orphan_zero');
+    assert.equal(fields.orphan_backlog.intakeBacklogMetricsMissing, true);
     assert.equal(fields.intake_tail_backlog_skipped, true);
   } finally {
     if (prev === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;

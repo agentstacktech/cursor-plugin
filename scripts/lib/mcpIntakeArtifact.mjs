@@ -151,11 +151,12 @@ function orphanIngestableIdsFromWorkNext(view) {
 
 function skipOrphanZeroBacklog() {
   return {
-    orphan_count: 0,
+    orphan_count: null,
     top: [],
     suggested_ids: [],
     ingestable_ids: [],
     orphan_count_source: 'skip_orphan_zero',
+    intakeBacklogMetricsMissing: true,
   };
 }
 
@@ -410,6 +411,9 @@ export function buildIntakeArtifactFields(view, projectId) {
       orphan_ingestable_count: backlog.orphan_ingestable_count ?? null,
       top: backlog.top,
       orphan_count_source: backlog.orphan_count_source,
+      ...(backlog.intakeBacklogMetricsMissing === true
+        ? { intakeBacklogMetricsMissing: true }
+        : {}),
       ...(openCount != null ? { open_count: openCount } : {}),
       ...(openCountAudited != null ? { open_count_audited: openCountAudited } : {}),
       ...(backlog.orphan_count_work_next != null
@@ -448,8 +452,17 @@ export function intakeBacklogMetricsMissing(view) {
   const reportsStep = steps.find(
     (s) => s?.action === 'diagnostics.reports.backlog_summary',
   );
-  // t67/t70: skip-tail without reports step satisfies Phase 0 — do not trigger repair.
+  // Skip-tail without reports step: orphan count unknown until repair (not a fake zero).
   if (intakeTailSkipsBacklogSummary() && !reportsStep) {
+    const b = backlogFromView(view);
+    if (b.orphan_count_source === 'skip_orphan_zero') {
+      const steps = responseSteps(view);
+      const planRevN = planRevisionFromIntakeResponse({ ok: true, steps });
+      const pid = Number(view?.project_id ?? view?.context?.project_id ?? 1);
+      const carried = readRecentArtifactOpenCounts(pid, planRevN);
+      if (carried?.open_count != null) return false;
+      return true;
+    }
     return false;
   }
   if (reportsStep && pickHoistedBacklogFields(reportsStep).orphan_count !== undefined) {

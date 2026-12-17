@@ -33,6 +33,10 @@ Use **`agentstack.read`** (not execute) for bootstrap KPIs and trust/analytics s
 
 See repo `docs/AGENT_PROTOCOL.md` (execute vs read). CI: `npm run audit:read-bootstrap-annotations`.
 
+## Why claim
+
+`agents.plan_claim` is an **exclusive lease** (`in_progress` + CAS). It exists so parallel Cursor chats do not execute the same leaf. Compact `work_next` / `mcp:intake` with `claim_allowed=false` (`rank_only`) only **lists** work — the node stays free. Claim after one full eligibility poll (`detail=full` or `include_execution_eligibility=true`) when `can_claim` is true and you will execute now. Pick your rotated `work_candidates` row, not always `[0]`. On `plan_claim_owner_conflict`, take the next candidate.
+
 ## Loop
 
 1. No `project_id`: `agentstack_session_setup` only. Do not call `discovery.search`.
