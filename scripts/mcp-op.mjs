@@ -77,6 +77,7 @@ import {
   reportResolveManyStepsFromTail,
   reportResolveParamsFromTail,
   reportResolveBatch,
+  reportResolveOpsBatch,
   reportLinkParamsFromTail,
   reportLinkBatch,
 } from './lib/mcpDiagnosticsCli.mjs';
@@ -126,7 +127,7 @@ Commands:
   wg-operator-close-many  same ops for many leaves (node_ids=a,b evidence= [from_status=ready])
   wg-operator-parent-rollup  close children + parent; archive+retry on has_children (prod)
   report-resolve      preflight.check(action=report_update) → diagnostics.report_update (report_id= summary=)
-  report-resolve-many report_ids= or --report-ids-file + summary= or --note-file (one MCP execute batch; per-report diagnostics.report_update steps)
+  report-resolve-many report_ids= or --report-ids-file + summary= (preflight → batch report_update; one MCP round trip)
   report-link           preflight.check(action=report_link_wg) → diagnostics.report_link_wg (report_id= plan_task_id=|node_id=)
   wg-body             plan_get detail=body node_id=… max_depth=0
   plan-execute        agents.plan_execute (plan_execute_mode)
@@ -531,27 +532,13 @@ async function main() {
         }
         throw err;
       }
-      let lastCompact = null;
-      for (const step of steps) {
-        const batch = {
-          context: { project_id: projectId },
-          options: operatorBatchOptions('mcp-op report-resolve-many'),
-          steps: [step],
-        };
-        const { compact } = await runSingleBatch(batch, { full });
-        if (!compact?.ok) {
-          emitOpResult(compact);
-          return;
-        }
-        lastCompact = compact;
-      }
-      emitOpResult(
-        lastCompact ?? {
-          ok: true,
-          collapsed: true,
-          summary: { keys: ['count'], count: 0 },
-        },
-      );
+      const skipPf = String(process.env.AGENTSTACK_MCP_SKIP_REPORT_LINK_PREFLIGHT || '') === '1';
+      const batch = {
+        ...reportResolveOpsBatch(projectId, steps, { skipPreflight: skipPf }),
+        options: operatorBatchOptions('mcp-op report-resolve-many'),
+      };
+      const { compact } = await runSingleBatch(batch, { full });
+      emitOpResult(compact);
       return;
     }
     case 'wg-patch':

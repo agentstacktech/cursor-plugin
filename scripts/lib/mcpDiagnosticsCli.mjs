@@ -70,11 +70,17 @@ export async function reportResolveParamsFromTail(projectId, tail) {
   };
 }
 
-/** preflight.check(action=…) → report_update — fail fast when Postgres circuit is open. */
-export function reportResolveBatch(projectId, resolveParams, { skipPreflight = false } = {}) {
+/** preflight + N report_update steps in one MCP batch (one round trip). */
+export function reportResolveOpsBatch(
+  projectId,
+  mutateSteps,
+  { skipPreflight = false } = {},
+) {
   const pid = Number(projectId);
+  const mut = Array.isArray(mutateSteps) ? mutateSteps : [];
   const steps = [];
-  if (!skipPreflight) {
+  if (!skipPreflight && mut[0]?.params) {
+    const p = mut[0].params;
     steps.push({
       id: 'preflight-report-resolve',
       action: 'preflight.check',
@@ -82,21 +88,39 @@ export function reportResolveBatch(projectId, resolveParams, { skipPreflight = f
         project_id: pid,
         action: 'diagnostics.report_update',
         action_params: {
-          report_id: resolveParams.report_id,
-          status: resolveParams.status,
+          report_id: p.report_id || p.report_ids?.[0],
+          status: p.status,
         },
       },
     });
   }
-  steps.push({
-    id: 'report-resolve',
-    action: 'diagnostics.report_update',
-    params: { project_id: pid, ...resolveParams },
-  });
+  for (const s of mut) {
+    steps.push({
+      id: s.id || 'report-resolve',
+      action: s.action || 'diagnostics.report_update',
+      params: s.params,
+    });
+  }
   return {
     context: { project_id: pid },
     steps,
   };
+}
+
+/** preflight.check(action=…) → report_update — fail fast when Postgres circuit is open. */
+export function reportResolveBatch(projectId, resolveParams, { skipPreflight = false } = {}) {
+  const pid = Number(projectId);
+  return reportResolveOpsBatch(
+    pid,
+    [
+      {
+        id: 'report-resolve',
+        action: 'diagnostics.report_update',
+        params: { project_id: pid, ...resolveParams },
+      },
+    ],
+    { skipPreflight },
+  );
 }
 
 export function reportLinkParamsFromTail(projectId, tail) {
