@@ -143,6 +143,7 @@ Commands:
   ingest-orphans      diagnostics.reports.ingest_orphans
   reconcile-projection  diagnostics.reports.reconcile_projections (target=open_manifest|… dry_run default)
   reconcile-resolved-wg  reconcile_projections target=resolved_wg_leaves (dry_run default)
+  run diagnostics.report_list status=open (CLI maps include_status= → status= before POST)
   hosting-status|hosting-journal  hosting git journal
   switch-project      auth.switch_project (apply_bearer only)
   batch-resume        --file envelope.json replay from failed_step_index
@@ -353,18 +354,22 @@ async function main() {
         }
         throw err;
       }
-      // Explicit if_match_revision still allowed for replay scripts; default path coalesces plan_get+claim.
-      if (claimParams.if_match_revision !== undefined && claimParams.if_match_revision !== null) {
-        batch = singleActionBatch(
-          'agents.plan_claim',
-          claimParams,
-          projectId,
-          'mcp-op wg-claim',
-        );
-      } else {
-        batch = wgClaimBatch(projectId, claimParams);
-      }
-      break;
+      const buildClaimBatch = () =>
+        claimParams.if_match_revision !== undefined && claimParams.if_match_revision !== null
+          ? singleActionBatch(
+              'agents.plan_claim',
+              { ...claimParams, project_id: projectId },
+              projectId,
+              'mcp-op wg-claim',
+            )
+          : wgClaimBatch(projectId, claimParams);
+      const claimResult = await runPlanPatchBatchWithCasRetry(
+        buildClaimBatch,
+        runSingleBatch,
+        { full, phaseLog, label: 'wg-claim', maxAttempts: 4 },
+      );
+      emitOpResult(claimResult.compact, workNextOperatorHints(claimResult.compact));
+      return;
     }
     case 'wg-operator-close': {
       const prefetchStatus = true;

@@ -36,6 +36,17 @@ export function normalizeStepParams(projectId, rawParams, action = '') {
     const pid = Number(params.project_id || projectId || 0) || 1;
     return workNextParamsFromOperatorTail(pid, params);
   }
+  if (act === 'diagnostics.report_list') {
+    const status = params.status;
+    const hasStatus =
+      status != null && status !== '' && String(status).trim() !== '';
+    if (!hasStatus) {
+      const inc = params.include_status;
+      if (inc != null && String(inc).trim() !== '') {
+        params.status = String(inc).trim();
+      }
+    }
+  }
   return params;
 }
 
