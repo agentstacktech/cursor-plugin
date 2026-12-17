@@ -20,10 +20,15 @@ import {
   buildArchiveOpsForChildIds,
   buildOperatorCompleteOps,
   buildOperatorGatesOnlyOps,
+  buildReportAbsentWgCloseOps,
+  isReportPlanWgNodeId,
   parseNodeIdsParam,
   peelPlanPatchFlags,
 } from './lib/mcpWorkGraphCli.mjs';
-import { reportPlaneDodBatch } from './lib/mcpDiagnosticsCli.mjs';
+import {
+  reconcileWgCandidateNodeIds,
+  reportPlaneDodBatch,
+} from './lib/mcpDiagnosticsCli.mjs';
 
 assert.equal(wgLoopSteps(1).length, 2);
 const claimBatch = wgClaimBatch(1, { node_ids: ['n1'], agent_id: 'a1' });
@@ -131,5 +136,15 @@ assert.equal(dod.steps.length, 4);
 assert.equal(dod.steps[0].action, 'diagnostics.reports.backlog_summary');
 assert.equal(dod.steps[2].params.target, 'resolved_wg_leaves');
 assert.equal(dod.steps[3].action, 'diagnostics.reports.ingest_orphans');
+
+assert.equal(isReportPlanWgNodeId('rpt-rpt_abc'), true);
+assert.equal(isReportPlanWgNodeId('wk-foo'), false);
+const waived = buildReportAbsentWgCloseOps('rpt-rpt_x', 'ev', { fromStatus: 'pending' });
+assert.equal(waived.length, 5);
+assert.equal(waived.some((o) => o.key === 'completion_waived'), true);
+assert.deepEqual(
+  reconcileWgCandidateNodeIds({ candidates: [{ node_id: 'rpt-rpt_a' }], count: 1 }),
+  ['rpt-rpt_a'],
+);
 
 console.log('✔ work graph CLI presets + revision parse');

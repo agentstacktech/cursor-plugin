@@ -117,6 +117,42 @@ export function reportResolveOpsBatch(
 
 /** preflight.check(action=…) → report_update — fail fast when Postgres circuit is open. */
 /** One POST: backlog → manifest reconcile → resolved WG → ingest orphans (ladder DoD). */
+/** Node ids from reconcile_resolved_wg_leaves step data (full or compact). */
+export function reconcileWgCandidateNodeIds(payload) {
+  const data = payload?.data ?? payload?.result?.data ?? payload;
+  if (!data || typeof data !== 'object') return [];
+  const fromList = Array.isArray(data.candidates)
+    ? data.candidates.map((c) => String(c?.node_id || '').trim()).filter(Boolean)
+    : [];
+  if (fromList.length) return [...new Set(fromList)];
+  const top = data.candidate_node_ids;
+  if (Array.isArray(top)) {
+    return [...new Set(top.map((id) => String(id || '').trim()).filter(Boolean))];
+  }
+  return [];
+}
+
+export function reconcileResolvedWgBatch(projectId, { dry_run = true, limit = 25 } = {}) {
+  const pid = Number(projectId);
+  const lim = Math.max(1, Math.min(Number(limit) || 25, 50));
+  return {
+    context: { project_id: pid },
+    options: operatorBatchOptions('mcp-op reconcile-resolved-wg'),
+    steps: [
+      {
+        id: 'reconcile_wg',
+        action: 'diagnostics.reports.reconcile_projections',
+        params: {
+          project_id: pid,
+          target: 'resolved_wg_leaves',
+          dry_run: dry_run !== false && dry_run !== 'false',
+          limit: lim,
+        },
+      },
+    ],
+  };
+}
+
 export function reportPlaneDodBatch(projectId, rawParams = {}) {
   const pid = Number(projectId);
   const dryRun = rawParams.dry_run !== false && rawParams.dry_run !== 'false';
@@ -143,6 +179,8 @@ export function reportPlaneDodBatch(projectId, rawParams = {}) {
           target: 'resolved_wg_leaves',
           dry_run: dryRun,
           limit,
+          // Default reconcile scan_limit=50 misses resolved rows when index is deep.
+          scan_limit: Math.max(200, limit * 4),
         },
       },
       {

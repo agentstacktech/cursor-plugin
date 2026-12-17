@@ -73,6 +73,39 @@ export function planClaimParamsFromTail(projectId, tail) {
 /**
  * Mirror shared/work_graph/plan_ops_closure.build_operator_complete_ops (SoT — keep in sync).
  */
+/** WG report mirror leaves (`rpt-rpt_*`). */
+export function isReportPlanWgNodeId(nodeId) {
+  const nid = String(nodeId || '').trim();
+  if (!nid) return false;
+  if (nid.startsWith('rpt-rpt_')) return true;
+  return nid.startsWith('rpt-') && nid.includes('rpt_');
+}
+
+/** Close absent/tombstone report WG leaves without in_progress claim (parity plan_ops_closure). */
+export function buildReportAbsentWgCloseOps(nodeId, evidence, { fromStatus = 'pending' } = {}) {
+  const nid = String(nodeId || '').trim();
+  if (!nid) throw new Error('node_id required');
+  const note = String(evidence || '').trim() || 'report_wg_reconcile';
+  const cur = String(fromStatus || 'pending').trim().toLowerCase();
+  if (cur === 'completed' || cur === 'cancelled') {
+    return note
+      ? [{ op: 'set_meta', id: nid, key: 'gate_evidence', value: note }]
+      : [];
+  }
+  return [
+    {
+      op: 'set',
+      id: nid,
+      decomposition_status: 'not_needed',
+      planning_state: 'none',
+    },
+    { op: 'set_meta', id: nid, key: 'completion_waived', value: true },
+    { op: 'set_meta', id: nid, key: 'gates_passed', value: true },
+    { op: 'set_meta', id: nid, key: 'gate_evidence', value: note },
+    { op: 'set', id: nid, status: 'completed', completion_note: note },
+  ];
+}
+
 /** Meta-only closure when report node is already terminal (no status transitions). */
 export function buildOperatorGatesOnlyOps(nodeId, evidence) {
   const nid = String(nodeId || '').trim();
@@ -161,7 +194,9 @@ export async function planOperatorCloseParamsFromTail(projectId, tail, { prefetc
   const terminal = ['completed', 'cancelled'].includes(String(fromStatus).toLowerCase());
   let ops = terminal
     ? buildOperatorGatesOnlyOps(nodeId, evidence)
-    : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
+    : isReportPlanWgNodeId(nodeId)
+      ? buildReportAbsentWgCloseOps(nodeId, evidence, { fromStatus })
+      : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
   if (healStuck && !terminal) {
     ops = [...buildOperatorStuckVerifyHealOps(nodeId, { toStatus: fromStatus }), ...ops];
   }
@@ -213,7 +248,9 @@ export function buildOperatorCloseOpsForIds(ids, evidence, { fromStatus = 'ready
   for (const nodeId of ids) {
     const chunk = terminal
       ? buildOperatorGatesOnlyOps(nodeId, evidence)
-      : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
+      : isReportPlanWgNodeId(nodeId)
+        ? buildReportAbsentWgCloseOps(nodeId, evidence, { fromStatus })
+        : buildOperatorCompleteOps(nodeId, evidence, { fromStatus });
     ops.push(...chunk);
   }
   return ops;

@@ -80,6 +80,8 @@ import {
   reportResolveOpsBatch,
   reportLinkParamsFromTail,
   reportLinkBatch,
+  reconcileResolvedWgBatch,
+  reconcileWgCandidateNodeIds,
 } from './lib/mcpDiagnosticsCli.mjs';
 import { ensureClaimAgentId, runOperatorParentRollup } from './lib/mcpWgRun.mjs';
 import {
@@ -95,6 +97,7 @@ import {
   wgPlanPatchBatch,
   wgPlanPatchOpsChunksBatch,
 } from './lib/mcpWgPresets.mjs';
+import { stepResultData } from './lib/mcpCompactSummary.mjs';
 
 /** Coalesced plan_get+plan_patch unless caller pins if_match_revision (replay scripts). */
 function resolvePlanPatchBatch(projectId, patchParams, goal) {
@@ -144,6 +147,7 @@ Commands:
   reconcile-projection  diagnostics.reports.reconcile_projections (target=open_manifest|… dry_run default)
   reconcile-resolved-wg  reconcile_projections target=resolved_wg_leaves (dry_run default)
   report-plane-dod       one MCP batch: backlog + open_manifest + resolved_wg + ingest_orphans (dry_run default)
+  report-wg-sweep        reconcile WG absent leaves dry_run → waived operator close (dry_run default; dry_run=false apply)
   run diagnostics.report_list status=open (CLI maps include_status= → status= before POST)
   hosting-status|hosting-journal  hosting git journal
   switch-project      auth.switch_project (apply_bearer only)
@@ -782,6 +786,74 @@ async function main() {
         ),
       );
       break;
+    }
+    case 'report-wg-sweep': {
+      const sw = paramsFromTail(projectId, tail);
+      const limit = Math.max(1, Math.min(Number(sw.limit) || 25, 50));
+      const apply =
+        sw.dry_run === false ||
+        sw.dry_run === 'false' ||
+        sw.apply === true ||
+        sw.apply === 'true';
+      const evidence =
+        String(sw.evidence || sw.summary || '').trim() ||
+        'diagnostics.reports reconcile absent/tombstone WG sweep';
+      const preview = reconcileResolvedWgBatch(projectId, { dry_run: true, limit });
+      const previewRun = await runSingleBatch(preview, { full: true });
+      const previewStep = previewRun.raw?.result?.steps?.find((s) => s.id === 'reconcile_wg')
+        || previewRun.raw?.steps?.find((s) => s.id === 'reconcile_wg');
+      const ids = reconcileWgCandidateNodeIds(stepResultData(previewStep));
+      const count = Number(stepResultData(previewStep)?.count ?? ids.length);
+      if (!ids.length) {
+        emitOpResult({
+          ok: true,
+          summary: { kind: 'report_wg_sweep', count: 0, patched: 0, apply },
+        });
+        return;
+      }
+      if (!apply) {
+        emitOpResult({
+          ok: true,
+          summary: {
+            kind: 'report_wg_sweep',
+            count,
+            preview_node_ids: ids.slice(0, 12),
+            apply: false,
+            hint: 'npm run mcp:op -- report-wg-sweep dry_run=false',
+          },
+        });
+        return;
+      }
+      const fromStatus = sw.from_status ?? sw.status ?? 'pending';
+      const chunks = chunkNodeIdsForOperatorClose(ids, PLAN_PATCH_MAX_OPS - 2);
+      const opsChunks = chunks.map((chunk) =>
+        buildOperatorCloseOpsForIds(chunk, evidence, { fromStatus }),
+      );
+      phaseLog(`report-wg-sweep: closing ${ids.length} node(s) in ${opsChunks.length} patch chunk(s)`);
+      const patchBatch = wgPlanPatchOpsChunksBatch(projectId, opsChunks, {
+        operator_trace: 'mcp-op report-wg-sweep',
+      });
+      const patchRun = await runSequentialBatch(patchBatch, {
+        full,
+        onStep: (s) => phaseLog(`report-wg-sweep: ${s.action} …`),
+      });
+      const verifyRun = await runSingleBatch(
+        reconcileResolvedWgBatch(projectId, { dry_run: true, limit }),
+        { full },
+      );
+      const verifyStep = verifyRun.raw?.result?.steps?.[0] || verifyRun.raw?.steps?.[0];
+      const remain = Number(stepResultData(verifyStep)?.count ?? 0);
+      emitOpResult({
+        ok: patchRun.compact?.ok !== false,
+        summary: {
+          kind: 'report_wg_sweep',
+          closed: ids.length,
+          remain,
+          chunks: opsChunks.length,
+        },
+        steps: patchRun.compact?.steps,
+      });
+      return;
     }
     case 'report-plane-dod':
     case 'reports-dod': {
