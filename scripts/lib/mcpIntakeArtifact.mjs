@@ -353,7 +353,8 @@ export function buildIntakeArtifactFields(view, projectId) {
   const backlog = backlogFromView(view);
   const orphanN = backlog.orphan_count;
   const ingestableN = backlog.orphan_ingestable_count;
-  const prefer =
+  const wgSkipped = !wgStep;
+  let prefer =
     orphanN != null &&
     orphanN > 0 &&
     ingestableN != null &&
@@ -393,17 +394,31 @@ export function buildIntakeArtifactFields(view, projectId) {
       intakeOpenCountCarried = true;
     }
   }
+  if (
+    wgSkipped &&
+    orphanN === 0 &&
+    (openCount === 0 || (openCount == null && backlog.open_count === 0))
+  ) {
+    prefer = 'idle';
+  }
   return {
     project_id: projectId,
     plan_revision: wgRev.plan_revision ?? planRev.plan_revision,
     graph_revision: wgRev.graph_revision ?? planRev.graph_revision,
     plan_revision_at_intake: planRevisionAtIntake,
     intake_tail_backlog_skipped: tailSkipsBacklog,
+    intake_tail_wg_skipped: wgSkipped,
     ...(tailSkipsBacklog
       ? {
           intake_tail_note:
             'backlog_summary omitted; work_next without orphan expand — run AGENTSTACK_MCP_INTAKE_FULL_BACKLOG=1 for full audit',
           ...(intakeOpenCountCarried ? { intake_open_count_carried: true } : {}),
+        }
+      : {}),
+    ...(wgSkipped
+      ? {
+          intake_tail_wg_note:
+            'work_next omitted (open+orphan zero on recent artifact) — npm run mcp:op -- work-next for WG; AGENTSTACK_MCP_INTAKE_WG_EVERY_POLL=1 to force wg on every intake',
         }
       : {}),
     orphan_backlog: {
@@ -437,7 +452,12 @@ export function buildIntakeArtifactFields(view, projectId) {
             operator_claim_requires_full_hydrate: true,
             before_claim: 'npm run mcp:op -- work-next',
           }
-        : {}),
+        : wgSkipped
+          ? {
+              before_wg:
+                'npm run mcp:op -- work-next detail=full include_execution_eligibility=true',
+            }
+          : {}),
       pending_inbox_handles: pending
         .map((p) => (typeof p === 'object' ? p.handle : null))
         .filter(Boolean),

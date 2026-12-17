@@ -169,6 +169,40 @@ export function intakeTailSkipsBacklogSummary() {
   return intakeRecentArtifactOrphanZero();
 }
 
+function intakeRecentArtifactReportsClear() {
+  const opt = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG_WHEN_CLEAR ?? '1')
+    .trim()
+    .toLowerCase();
+  if (opt === '0' || opt === 'false' || opt === 'no') return false;
+  const every = String(process.env.AGENTSTACK_MCP_INTAKE_WG_EVERY_POLL || '')
+    .trim()
+    .toLowerCase();
+  if (every === '1' || every === 'true' || every === 'yes') return false;
+  if (intakeWantsFullBacklog() && intakeWantsFullBacklogEveryPoll()) return false;
+  try {
+    const path = join(process.cwd(), 'docs', '_generated', 'bus_intake_latest.json');
+    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    const polled = Date.parse(String(raw.polled_at || ''));
+    if (!Number.isFinite(polled) || Date.now() - polled > INTAKE_ARTIFACT_MAX_AGE_MS) {
+      return false;
+    }
+    const ob = raw.orphan_backlog || {};
+    const orphan = ob.orphan_count;
+    const open = ob.open_count;
+    return orphan === 0 && open === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Omit rank_only work_next on intake tail when last artifact shows zero open + zero orphan. */
+export function intakeTailSkipsWorkNext() {
+  const force = String(process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG || '').trim().toLowerCase();
+  if (force === '1' || force === 'true' || force === 'yes') return true;
+  if (force === '0' || force === 'false' || force === 'no') return false;
+  return intakeRecentArtifactReportsClear();
+}
+
 function intakeSkipBacklogSummary() {
   return intakeTailSkipsBacklogSummary();
 }
@@ -216,11 +250,13 @@ export function platformIntakeTailBatch(pid = 1) {
       dependsOn: ['reports'],
     });
   }
-  steps.push({
-    id: 'wg',
-    action: 'agents.work_next',
-    params: intakeWorkNextParams(pid),
-  });
+  if (!intakeTailSkipsWorkNext()) {
+    steps.push({
+      id: 'wg',
+      action: 'agents.work_next',
+      params: intakeWorkNextParams(pid),
+    });
+  }
   return {
     context: { project_id: pid },
     options: intakeTailBatchOptions('mcp-op intake tail'),
@@ -237,7 +273,9 @@ export function intakeTailStepIds() {
       ids.push('ingest_probe');
     }
   }
-  ids.push('wg');
+  if (!intakeTailSkipsWorkNext()) {
+    ids.push('wg');
+  }
   return ids;
 }
 

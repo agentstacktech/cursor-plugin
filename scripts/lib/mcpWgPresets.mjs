@@ -142,14 +142,19 @@ export function wgPlanRevisionBatch(pid = 1) {
 /**
  * plan_get + plan_claim in one HTTP batch — avoids CAS drift between separate wg-revision and claim.
  * Omit if_match_revision on claim params; server uses batch graph prefetch / plan_expected_revision.
+ * Default: no work_next eligibility step (plan_claim loads graph + fleet on claim). Pass
+ * hydrate_eligibility=true on wg-claim or opts.hydrateEligibility=true when rank head was rank_only.
  * @param {number} pid
  * @param {Record<string, unknown>} claimParams
- * @param {{ goal?: string }} [opts]
+ * @param {{ goal?: string, hydrateEligibility?: boolean }} [opts]
  */
 export function wgClaimBatch(pid, claimParams, opts = {}) {
   const params = { ...claimParams, project_id: pid };
+  const hydrateFlag = params._hydrateEligibility;
+  delete params._hydrateEligibility;
   delete params.if_match_revision;
-  const hydrateFirst = opts.hydrateEligibility !== false;
+  const hydrateFirst =
+    opts.hydrateEligibility === true || hydrateFlag === true;
   const steps = [
     {
       id: 'revision',

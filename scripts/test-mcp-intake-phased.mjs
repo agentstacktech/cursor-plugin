@@ -196,9 +196,31 @@ test('intakeCollectionOk passes skip-inbox tail when wire v2 steps synthesized',
   );
 });
 
+test('skip-inbox collectionOk when wg tail omitted (plan only)', () => {
+  const prevSkip = process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG;
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG = '1';
+  const prevBacklog = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
+  try {
+    assert.deepEqual(intakeTailStepIds(), ['plan']);
+    const view = {
+      ok: true,
+      steps: [{ id: 'plan', status: 'success' }],
+    };
+    assert.equal(intakeCollectionOk(view, { skipInbox: true }), true);
+  } finally {
+    if (prevSkip === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG;
+    else process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG = prevSkip;
+    if (prevBacklog === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+    else process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = prevBacklog;
+  }
+});
+
 test('skip-inbox collectionOk when backlog tail omitted (plan+wg only)', () => {
   const prevSkip = process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
+  const prevWg = process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG;
   process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
+  process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG = '0';
   try {
     assert.deepEqual(intakeTailStepIds(), ['plan', 'wg']);
     const view = {
@@ -212,6 +234,8 @@ test('skip-inbox collectionOk when backlog tail omitted (plan+wg only)', () => {
   } finally {
     if (prevSkip === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY;
     else process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = prevSkip;
+    if (prevWg === undefined) delete process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG;
+    else process.env.AGENTSTACK_MCP_INTAKE_SKIP_WG = prevWg;
   }
 });
 

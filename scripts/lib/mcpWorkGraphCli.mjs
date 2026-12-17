@@ -58,6 +58,15 @@ export function planClaimParamsFromTail(projectId, tail) {
   const params = paramsFromTail(projectId, tail);
   const ids = parseNodeIdsParam(params);
   if (ids) params.node_ids = ids;
+  const he = params.hydrate_eligibility ?? params.hydrateEligibility;
+  if (he === 'false' || he === false || he === '0') {
+    params._hydrateEligibility = false;
+  }
+  if (he === 'true' || he === true || he === '1') {
+    params._hydrateEligibility = true;
+  }
+  delete params.hydrate_eligibility;
+  delete params.hydrateEligibility;
   return params;
 }
 
@@ -119,7 +128,9 @@ export async function planOperatorCloseParamsFromTail(projectId, tail, { prefetc
     throw Object.assign(new Error('node_id= and evidence= required'), { code: 'EARGS' });
   }
   let fromStatus = params.from_status ?? params.status;
-  if (prefetchStatus) {
+  // Caller-supplied from_status: skip node slice prefetch (resolvePlanPatchBatch still CAS revision).
+  const skipStatusPrefetch = Boolean(fromStatus);
+  if (prefetchStatus && !skipStatusPrefetch) {
     try {
       const { prefetchOperatorCloseContext } = await import('./mcpWgRun.mjs');
       const ctx = await prefetchOperatorCloseContext(projectId, String(nodeId));

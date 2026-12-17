@@ -9,7 +9,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 
 **Batch ingress honesty (MCP-1210-22):** safe idempotent read coalesces (`ingress_coalesce:idempotent_read`, duplicate `projects.get_data` without an intervening mutate) surface `workflow_diagnostics.batch_ingress_steps_coalesced` with **`ok=true`** — do not treat `ingress_dropped_step_ids` as failed steps unless `code` is `discovery_search_collapsed`. Post-mutate verification reads need distinct params, `options.verification=true`, or a mutate step between duplicate fingerprints.
 
-**WG claim ladder:** `mcp:wg-loop` / compact `work_next` is **rank_only** — before `agents.plan_claim`, run one heavy `agents.work_next detail=full include_execution_eligibility=true` (or `mcp:exec` equivalent) with raised `AGENTSTACK_MCP_HEAVY_TIMEOUT_MS`.
+**WG claim ladder:** `mcp:wg-loop` / compact `work_next` is **rank_only** — before `agents.plan_claim`, run one heavy `agents.work_next detail=full include_execution_eligibility=true` (or `mcp:exec` equivalent) with raised `AGENTSTACK_MCP_HEAVY_TIMEOUT_MS`. **`wg-claim … hydrate_eligibility=false`** — CAS `plan_get` + `plan_claim` only when terminal/blocked rank poll would lie (e.g. `leads-ai-outreach`).
 
 **Bus reply (multi-agent API key):** pass `source_agent_id=cursor-ops` or `cursor-deploy` on `bots.bus.reply` / `notify` when `bots.bus.whoami` shows `bound_handle=null` and several `allowed_source_agents` — use `bots.bus.handle.set`, not bare handle.set shorthand.
 
