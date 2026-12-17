@@ -23,13 +23,17 @@ import {
   parseNodeIdsParam,
   peelPlanPatchFlags,
 } from './lib/mcpWorkGraphCli.mjs';
+import { reportPlaneDodBatch } from './lib/mcpDiagnosticsCli.mjs';
 
 assert.equal(wgLoopSteps(1).length, 2);
 const claimBatch = wgClaimBatch(1, { node_ids: ['n1'], agent_id: 'a1' });
-assert.equal(claimBatch.steps.length, 3);
-assert.equal(claimBatch.steps[1].action, 'agents.work_next');
-assert.equal(claimBatch.steps[2].action, 'agents.plan_claim');
-assert.equal(claimBatch.steps[2].params.if_match_revision, undefined);
+assert.equal(claimBatch.steps.length, 2);
+assert.equal(claimBatch.steps[0].action, 'agents.plan_get');
+assert.equal(claimBatch.steps[1].action, 'agents.plan_claim');
+assert.equal(claimBatch.steps[1].params.if_match_revision, undefined);
+const claimHydrate = wgClaimBatch(1, { node_ids: ['n1'], agent_id: 'a1' }, { hydrateEligibility: true });
+assert.equal(claimHydrate.steps.length, 3);
+assert.equal(claimHydrate.steps[1].action, 'agents.work_next');
 const patchBatch = wgPlanPatchBatch(1, { ops: [{ op: 'noop' }] });
 assert.equal(patchBatch.steps[1].action, 'agents.plan_patch');
 assert.equal(patchBatch.steps[1].params.if_match_revision, undefined);
@@ -121,5 +125,11 @@ assert.equal(
   ),
   'completed',
 );
+
+const dod = reportPlaneDodBatch(1);
+assert.equal(dod.steps.length, 4);
+assert.equal(dod.steps[0].action, 'diagnostics.reports.backlog_summary');
+assert.equal(dod.steps[2].params.target, 'resolved_wg_leaves');
+assert.equal(dod.steps[3].action, 'diagnostics.reports.ingest_orphans');
 
 console.log('✔ work graph CLI presets + revision parse');

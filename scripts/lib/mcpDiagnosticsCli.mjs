@@ -4,6 +4,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { paramsFromTail, peelArgvFlags } from './mcpOpParams.mjs';
+import { operatorBatchOptions } from './mcpOpPresets.mjs';
 
 const REPORT_IDS_FILE = [
   {
@@ -108,6 +109,44 @@ export function reportResolveOpsBatch(
 }
 
 /** preflight.check(action=…) → report_update — fail fast when Postgres circuit is open. */
+/** One POST: backlog → manifest reconcile → resolved WG → ingest orphans (ladder DoD). */
+export function reportPlaneDodBatch(projectId, rawParams = {}) {
+  const pid = Number(projectId);
+  const dryRun = rawParams.dry_run !== false && rawParams.dry_run !== 'false';
+  const limit = Math.max(1, Math.min(Number(rawParams.limit) || 20, 50));
+  return {
+    context: { project_id: pid },
+    options: operatorBatchOptions('mcp-op report-plane-dod'),
+    steps: [
+      {
+        id: 'backlog',
+        action: 'diagnostics.reports.backlog_summary',
+        params: { project_id: pid, manifest_only: true },
+      },
+      {
+        id: 'open_manifest',
+        action: 'diagnostics.reports.reconcile_projections',
+        params: { project_id: pid, target: 'open_manifest', dry_run: dryRun },
+      },
+      {
+        id: 'resolved_wg',
+        action: 'diagnostics.reports.reconcile_projections',
+        params: {
+          project_id: pid,
+          target: 'resolved_wg_leaves',
+          dry_run: dryRun,
+          limit,
+        },
+      },
+      {
+        id: 'ingest_orphans',
+        action: 'diagnostics.reports.ingest_orphans',
+        params: { project_id: pid, dry_run: dryRun, limit: Math.min(limit, 10) },
+      },
+    ],
+  };
+}
+
 export function reportResolveBatch(projectId, resolveParams, { skipPreflight = false } = {}) {
   const pid = Number(projectId);
   return reportResolveOpsBatch(

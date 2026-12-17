@@ -143,6 +143,7 @@ Commands:
   ingest-orphans      diagnostics.reports.ingest_orphans
   reconcile-projection  diagnostics.reports.reconcile_projections (target=open_manifest|… dry_run default)
   reconcile-resolved-wg  reconcile_projections target=resolved_wg_leaves (dry_run default)
+  report-plane-dod       one MCP batch: backlog + open_manifest + resolved_wg + ingest_orphans (dry_run default)
   run diagnostics.report_list status=open (CLI maps include_status= → status= before POST)
   hosting-status|hosting-journal  hosting git journal
   switch-project      auth.switch_project (apply_bearer only)
@@ -780,6 +781,14 @@ async function main() {
           'mcp-op reconcile-resolved-wg',
         ),
       );
+      break;
+    }
+    case 'report-plane-dod':
+    case 'reports-dod': {
+      const { reportPlaneDodBatch } = await import('./lib/mcpDiagnosticsCli.mjs');
+      const dod = paramsFromTail(projectId, tail);
+      if (dod.dry_run === undefined) dod.dry_run = true;
+      batch = reportPlaneDodBatch(projectId, dod);
       break;
     }
     case 'hosting-status': {
