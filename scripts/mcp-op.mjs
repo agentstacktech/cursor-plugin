@@ -141,6 +141,7 @@ Commands:
   describe            discovery.describe action=… (alias discovery.get_action)
   report-prefill      diagnostics.report from packet hints
   ingest-orphans      diagnostics.reports.ingest_orphans
+  reconcile-projection  diagnostics.reports.reconcile_projections (target=open_manifest|… dry_run default)
   reconcile-resolved-wg  diagnostics.reports.reconcile_resolved_wg_leaves (dry_run default)
   hosting-status|hosting-journal  hosting git journal
   switch-project      auth.switch_project (apply_bearer only)
@@ -738,6 +739,25 @@ async function main() {
           io,
           projectId,
           'mcp-op ingest-orphans',
+        ),
+      );
+      break;
+    }
+    case 'reconcile-projection':
+    case 'reconcile-projections': {
+      const rp = paramsFromTail(projectId, tail);
+      if (!String(rp.target || '').trim()) {
+        console.error('reconcile-projection requires target=open_manifest|resolved_wg_leaves|refs_from_links|refs_meta_slice');
+        process.exit(2);
+      }
+      if (rp.dry_run === undefined) rp.dry_run = true;
+      const { stampIntakeMutateSemantic } = await import('./lib/mcpIntakeSemanticAnchor.mjs');
+      batch = stampIntakeMutateSemantic(
+        singleActionBatch(
+          'diagnostics.reports.reconcile_projections',
+          rp,
+          projectId,
+          'mcp-op reconcile-projection',
         ),
       );
       break;
