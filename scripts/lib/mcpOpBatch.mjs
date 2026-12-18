@@ -7,7 +7,6 @@ import { executeBatch, executeReadBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
 import { batchTimeoutMs, timeoutMsForAction } from './mcpOpTimeout.mjs';
 import { coalesceDuplicatePlanGetInBatch } from './mcpBatchPlanGetCoalesce.mjs';
-import { dedupeBatchStepsInBatch } from './mcpBatchStepDedupe.mjs';
 import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
 import { operatorBatchOptions } from './mcpOpPresets.mjs';
 
@@ -18,12 +17,9 @@ export function prepareOperatorExecuteBatch(batch, { projectId } = {}) {
   }
   const { batch: planCoalesced, dropped: planGetDropped } =
     coalesceDuplicatePlanGetInBatch(batch);
-  const { batch: deduped, dropped: stepsDropped } =
-    dedupeBatchStepsInBatch(planCoalesced);
   return {
-    batch: ensureDirectExecutionIntent(deduped),
+    batch: ensureDirectExecutionIntent(planCoalesced),
     planGetDropped,
-    stepsDropped,
   };
 }
 

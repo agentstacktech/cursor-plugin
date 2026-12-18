@@ -5,6 +5,8 @@
 
 export const MCP_EXECUTE_TOOL_CANONICAL = 'agentstack.execute';
 export const MCP_EXECUTE_TOOL_ALIAS = 'agentstack_execute';
+export const MCP_READ_TOOL_CANONICAL = 'agentstack.read';
+export const MCP_DISCOVER_TOOL_CANONICAL = 'agentstack.discover';
 
 /** Minimal tools/list row for unit tests (outputSchema + inputSchema wire). */
 export function minimalExecuteToolFixture() {
@@ -59,16 +61,36 @@ export async function postToolsList(baseUrl, authHeaders = null) {
  * @param {object[]} tools
  * @returns {{ ok: boolean, reason?: string }}
  */
-export function evaluateSingleToolSurface(tools) {
+export function evaluateMcpToolSurface(tools) {
   if (!Array.isArray(tools)) return { ok: false, reason: 'invalid tools array' };
-  if (tools.length !== 1) {
-    const names = tools.map((t) => t?.name).filter(Boolean).join(', ');
-    return { ok: false, reason: `expected 1 tool, got ${tools.length} (${names})` };
+  const names = tools.map((tool) => tool?.name);
+  const counts = new Map();
+  for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
+  const required = [MCP_EXECUTE_TOOL_CANONICAL, MCP_READ_TOOL_CANONICAL];
+  const allowed = new Set([...required, MCP_DISCOVER_TOOL_CANONICAL]);
+  const duplicates = [...counts.entries()].filter(([, count]) => count !== 1).map(([name]) => name);
+  const missing = required.filter((name) => !counts.has(name));
+  const unexpected = names.filter((name) => !allowed.has(name));
+  if (missing.length || duplicates.length || unexpected.length) {
+    return {
+      ok: false,
+      reason: [
+        missing.length ? `missing ${missing.join(', ')}` : '',
+        duplicates.length ? `duplicate ${duplicates.join(', ')}` : '',
+        unexpected.length
+          ? `unexpected ${unexpected.map((name) => name || '<unnamed>').join(', ')}`
+          : '',
+      ].filter(Boolean).join('; '),
+    };
   }
-  if (tools[0]?.name !== MCP_EXECUTE_TOOL_CANONICAL) {
-    return { ok: false, reason: `expected ${MCP_EXECUTE_TOOL_CANONICAL}, got ${tools[0]?.name}` };
+  if (tools.length < 2 || tools.length > 3) {
+    return { ok: false, reason: `expected execute + read (optional discover), got ${tools.length} tools` };
   }
-  const schema = tools[0]?.outputSchema;
+  const executeTool = tools.find((tool) => tool?.name === MCP_EXECUTE_TOOL_CANONICAL);
+  if (!executeTool) {
+    return { ok: false, reason: `missing ${MCP_EXECUTE_TOOL_CANONICAL}` };
+  }
+  const schema = executeTool.outputSchema;
   const union = schema && (schema.oneOf || schema.anyOf || schema.$defs);
   if (!schema || schema.type !== 'object' || union) {
     return {
@@ -77,14 +99,37 @@ export function evaluateSingleToolSurface(tools) {
         'agentstack.execute outputSchema root must be type:object with properties (Cursor drops tools/call on oneOf+$defs)',
     };
   }
-  const inputCheck = evaluateExecuteInputSchema(tools);
+  const inputCheck = evaluateExecuteInputSchema(executeTool);
   if (!inputCheck.ok) return inputCheck;
+  const readTool = tools.find((tool) => tool?.name === MCP_READ_TOOL_CANONICAL);
+  if (readTool?.annotations?.readOnlyHint !== true) {
+    return { ok: false, reason: 'agentstack.read must declare annotations.readOnlyHint=true' };
+  }
+  const readInput = readTool.inputSchema;
+  if (
+    !readInput ||
+    readInput.type !== 'object' ||
+    !readInput.properties?.steps
+  ) {
+    return { ok: false, reason: 'agentstack.read inputSchema missing object steps' };
+  }
+  const discoverTool = tools.find((tool) => tool?.name === MCP_DISCOVER_TOOL_CANONICAL);
+  if (
+    discoverTool &&
+    (discoverTool.annotations?.readOnlyHint !== true ||
+      discoverTool.inputSchema?.type !== 'object')
+  ) {
+    return { ok: false, reason: 'agentstack.discover must be a read-only object tool' };
+  }
   return { ok: true };
 }
 
 /** @param {object[]} tools */
 export function evaluateExecuteInputSchema(tools) {
-  const schema = tools[0]?.inputSchema;
+  const executeTool = Array.isArray(tools)
+    ? tools.find((tool) => tool?.name === MCP_EXECUTE_TOOL_CANONICAL)
+    : tools;
+  const schema = executeTool?.inputSchema;
   if (!schema || typeof schema !== 'object') {
     return { ok: false, reason: 'agentstack.execute missing inputSchema' };
   }
@@ -267,7 +312,7 @@ export async function probePluginCacheToolsList(cacheMcpJson, opts = {}) {
   const baseUrl = ctx.baseUrl || opts.fallbackBaseUrl || 'https://agentstack.tech';
   try {
     const tools = await postToolsList(baseUrl, ctx.headers);
-    const surface = evaluateSingleToolSurface(tools);
+    const surface = evaluateMcpToolSurface(tools);
     const { cursorLikelyZeroTools, cursorReason } = interpretPluginCacheProbe({
       signed: ctx.signed,
       toolCount: tools.length,

@@ -7,7 +7,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 
 **Hub vs tenant batch probes (post–backend_162811):** run ecosystem steps under `context.project_id=1` (`bots.bus.*`, `diagnostics.*`). Run tenant probes (`rbac.check_permission`, `agents.plan_get`, `permissions.effective` with another `project_id`) in a **second** execute or align via `auth.switch_project` — do not mix until batch scope allows cross-project reads (`shared/mcp/batch_scope_policy.py`).
 
-**Batch ingress honesty (MCP-1210-22):** safe idempotent read coalesces (`ingress_coalesce:idempotent_read`, duplicate `projects.get_data` without an intervening mutate) surface `workflow_diagnostics.batch_ingress_steps_coalesced` with **`ok=true`** — do not treat `ingress_dropped_step_ids` as failed steps unless `code` is `discovery_search_collapsed`. Post-mutate verification reads need distinct params, `options.verification=true`, or a mutate step between duplicate fingerprints.
+**Batch ingress honesty (MCP-1210-22):** anonymous idempotent read coalesces (`ingress_coalesce:idempotent_read`, duplicate `projects.get_data` without an intervening mutate) surface `workflow_diagnostics.batch_ingress_steps_coalesced` with **`ok=true`** — do not treat `ingress_dropped_step_ids` as failed steps unless `code` is `discovery_search_collapsed`. Explicit step IDs are preserved, and dependency, condition, `{from: ...}`, `$ref`, or `{{...}}` reference batches skip coalescing. The operator `agents.plan_get` helper is narrower: only adjacent anonymous reads with exact params coalesce; unknown step metadata keeps the original batch intact. A mutation boundary already preserves post-mutate verification reads.
 
 **WG claim ladder:** `mcp:wg-loop` / compact `work_next` is **rank_only** — before `agents.plan_claim`, run one heavy `agents.work_next detail=full include_execution_eligibility=true` (or `mcp:exec` equivalent) with raised `AGENTSTACK_MCP_HEAVY_TIMEOUT_MS`. **`wg-claim … hydrate_eligibility=false`** — CAS `plan_get` + `plan_claim` only when terminal/blocked rank poll would lie (e.g. `leads-ai-outreach`).
 
@@ -30,6 +30,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [lib/mcpSafeCyclePresets.mjs](lib/mcpSafeCyclePresets.mjs) | Tenant generation sequential steps |
 | [lib/mcpJobWait.mjs](lib/mcpJobWait.mjs) | `discovery.job_status` poll |
 | [lib/mcpOperatorSession.mjs](lib/mcpOperatorSession.mjs) | `executeBatch` + `executeReadBatch` |
+| [lib/mcpBatchPlanGetCoalesce.mjs](lib/mcpBatchPlanGetCoalesce.mjs) | Adjacent anonymous exact-param `agents.plan_get` coalesce only when IDs and references are absent |
 | [lib/mcpBatchResume.mjs](lib/mcpBatchResume.mjs) | Partial batch resume |
 | [lib/mcpRepairPlan.mjs](lib/mcpRepairPlan.mjs) | repair_plan CAS |
 | [lib/mcpIntakeArtifact.mjs](lib/mcpIntakeArtifact.mjs) | `merged_actionable`; `injectIntakeBacklogRepair` + artifact reuse when tail skips backlog |
@@ -57,6 +58,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [test-mcp-safe-cycle-params.mjs](test-mcp-safe-cycle-params.mjs) | Tenant cycle params |
 | [test-mcp-batch-resume.mjs](test-mcp-batch-resume.mjs) | Resume slice |
 | [test-mcp-sdk-step-parity.mjs](test-mcp-sdk-step-parity.mjs) | Revision golden |
+| [test-mcp-batch-plan-get-coalesce.mjs](test-mcp-batch-plan-get-coalesce.mjs) | Batch IDs, dependencies, conditions, references, and adjacent read fingerprints |
 | [test-mcp-intake-artifact-schema.mjs](test-mcp-intake-artifact-schema.mjs) | merged_actionable |
 | [test-mcp-compact-summary.mjs](test-mcp-compact-summary.mjs) | collapsed envelope kinds |
 | [audit-stale-actions-sync.mjs](audit-stale-actions-sync.mjs) | stale-actions SoT |
@@ -77,7 +79,7 @@ mcp-op / mcp-execute CLI
   → plugin-kernel/mcpExecuteHttp (timeout + read JSON bound)
   → POST /mcp tools/call agentstack.execute | agentstack.read
 intake: parseMcpOpArgv → runPhasedIntake → whoami | inbox | tail (sequential HTTP)
-  → backlog repair only when metrics missing (skip tail → `skip_orphan_zero`, no inject); CI `audit-intake-skip-contract.mjs`
+  → skip tail carries fresh cached open metrics; if repair is enabled, fetches `backlog_summary` once only when cached metrics are absent/stale; skipped orphan metrics retain `skip_orphan_zero`; CI `audit-intake-skip-contract.mjs`
   → mergeExecuteViews → compactExecuteSummary → printIntakeResult
 platform_tooling operator-mcp resolve → operator_mcp_gene_registry.py (intent → npm + genes)
 ```

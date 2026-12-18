@@ -51,6 +51,13 @@ export async function loadConfidentialClient({
 }
 
 /** Human-facing approve URL (SPA /activate — not POST /api/oauth2/device/verify). */
+/** Operator logs only — never print full bearer/PAT. */
+export function redactAccessTokenForLog(token) {
+  const s = String(token || '').trim();
+  if (s.length <= 8) return '…';
+  return `…${s.slice(-4)}`;
+}
+
 export function deviceCodeActivateUrl(baseUrl, userCode) {
   const code = String(userCode || '').trim();
   const base = String(baseUrl || 'https://agentstack.tech').replace(/\/$/, '');

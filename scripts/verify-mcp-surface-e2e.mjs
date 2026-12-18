@@ -18,7 +18,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { agentstackAuthHeaders, pluginMcpOAuthError, pluginMcpPointerError } from '../plugins/agentstack/lib/plugin-kernel/mcpConfig.mjs';
 import {
-  evaluateSingleToolSurface,
+  evaluateMcpToolSurface,
   fetchMcpHealth,
   postToolsCallAuthGetProfile,
   postToolsCallExecuteAlias,
@@ -79,10 +79,12 @@ if (fs.existsSync(MCP)) {
   }
 }
 
+let listedSurfaceCount = null;
 try {
   const tools = await postToolsList(BASE_URL);
-  const verdict = evaluateSingleToolSurface(tools);
-  if (verdict.ok) ok(`tools/list: 1 tool (agentstack.execute) @ ${BASE_URL}`);
+  const verdict = evaluateMcpToolSurface(tools);
+  listedSurfaceCount = tools.length;
+  if (verdict.ok) ok(`tools/list: execute + read (optional discover), ${tools.length} tool(s) @ ${BASE_URL}`);
   else fail(`tools/list: ${verdict.reason}`);
 } catch (e) {
   fail(`tools/list probe: ${e.message}`);
@@ -90,8 +92,11 @@ try {
 
 try {
   const h = await fetchMcpHealth(BASE_URL);
-  if (h?.mcp_surface_tools === 1) ok('GET /mcp/health mcp_surface_tools=1');
-  else if (h) warn(`GET /mcp/health mcp_surface_tools=${h.mcp_surface_tools ?? 'missing'} (tools/list already single-tool)`);
+  if (
+    h && Number.isInteger(Number(h.mcp_surface_tools)) &&
+    listedSurfaceCount !== null && Number(h.mcp_surface_tools) === listedSurfaceCount
+  ) ok(`GET /mcp/health mcp_surface_tools=${listedSurfaceCount} matches tools/list`);
+  else if (h) warn(`GET /mcp/health mcp_surface_tools=${h.mcp_surface_tools ?? 'missing'} does not match tools/list count ${listedSurfaceCount ?? 'unknown'}`);
   else warn('GET /mcp/health unreachable');
 } catch {
   warn('GET /mcp/health probe failed');

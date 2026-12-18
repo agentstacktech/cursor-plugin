@@ -141,7 +141,7 @@ node scripts/install-local.mjs
 node scripts/install-local.mjs --check
 node scripts/smoke-local.mjs --install
 node scripts/diagnose-local.mjs --seed-snapshot
-node scripts/verify-mcp-surface-e2e.mjs   # single tools/list + Postel alias
+node scripts/verify-mcp-surface-e2e.mjs   # execute + read tools/list surface + Postel alias
 
 node scripts/uninstall-local.mjs
 ```

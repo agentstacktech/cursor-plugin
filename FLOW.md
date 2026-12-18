@@ -97,7 +97,7 @@ flowchart LR
     DC --> UM[~/.cursor/mcp.json]
     UM --> CS2[user-agentstack]
   end
-  CS3 --> TL[tools/list: 1 tool]
+  CS3 --> TL[tools/list: execute + read; optional discover]
   CS2 --> TL
   TL --> AC[GET /mcp/actions catalog]
 ```

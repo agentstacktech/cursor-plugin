@@ -5,6 +5,8 @@
 
 export const MCP_EXECUTE_TOOL_CANONICAL = 'agentstack.execute';
 export const MCP_EXECUTE_TOOL_ALIAS = 'agentstack_execute';
+export const MCP_READ_TOOL_CANONICAL = 'agentstack.read';
+export const MCP_DISCOVER_TOOL_CANONICAL = 'agentstack.discover';
 
 /** Minimal tools/list row for unit tests (outputSchema + inputSchema wire). */
 export function minimalExecuteToolFixture() {
@@ -59,16 +61,26 @@ export async function postToolsList(baseUrl, authHeaders = null) {
  * @param {object[]} tools
  * @returns {{ ok: boolean, reason?: string }}
  */
-export function evaluateSingleToolSurface(tools) {
+export function evaluateMcpToolSurface(tools) {
   if (!Array.isArray(tools)) return { ok: false, reason: 'invalid tools array' };
-  if (tools.length !== 1) {
-    const names = tools.map((t) => t?.name).filter(Boolean).join(', ');
-    return { ok: false, reason: `expected 1 tool, got ${tools.length} (${names})` };
+  const required = [MCP_EXECUTE_TOOL_CANONICAL, MCP_READ_TOOL_CANONICAL];
+  const allowed = new Set([...required, MCP_DISCOVER_TOOL_CANONICAL]);
+  const counts = new Map();
+  for (const tool of tools) counts.set(tool?.name, (counts.get(tool?.name) || 0) + 1);
+  const duplicate = [...counts.entries()].find(([, count]) => count > 1);
+  if (duplicate) return { ok: false, reason: `duplicate ${duplicate[0]}` };
+  const unexpected = [...counts.keys()].filter((name) => !allowed.has(name));
+  if (unexpected.length) {
+    return { ok: false, reason: `unexpected ${unexpected.map((name) => name || '<unnamed>').join(', ')}` };
   }
-  if (tools[0]?.name !== MCP_EXECUTE_TOOL_CANONICAL) {
-    return { ok: false, reason: `expected ${MCP_EXECUTE_TOOL_CANONICAL}, got ${tools[0]?.name}` };
+  const missing = required.find((name) => !counts.has(name));
+  if (missing) {
+    return { ok: false, reason: `missing ${missing}` };
   }
-  const schema = tools[0]?.outputSchema;
+  const execute = tools.find((tool) => tool?.name === MCP_EXECUTE_TOOL_CANONICAL);
+  const read = tools.find((tool) => tool?.name === MCP_READ_TOOL_CANONICAL);
+  const discover = tools.find((tool) => tool?.name === MCP_DISCOVER_TOOL_CANONICAL);
+  const schema = execute?.outputSchema;
   const union = schema && (schema.oneOf || schema.anyOf || schema.$defs);
   if (!schema || schema.type !== 'object' || union) {
     return {
@@ -77,14 +89,30 @@ export function evaluateSingleToolSurface(tools) {
         'agentstack.execute outputSchema root must be type:object with properties (Cursor drops tools/call on oneOf+$defs)',
     };
   }
-  const inputCheck = evaluateExecuteInputSchema(tools);
+  const inputCheck = evaluateExecuteInputSchema(execute);
   if (!inputCheck.ok) return inputCheck;
+  if (read?.annotations?.readOnlyHint !== true) {
+    return { ok: false, reason: 'agentstack.read must declare annotations.readOnlyHint=true' };
+  }
+  const readInput = read.inputSchema;
+  if (!readInput || readInput.type !== 'object' || !readInput.properties?.steps) {
+    return { ok: false, reason: 'agentstack.read inputSchema missing object steps' };
+  }
+  if (discover && discover.annotations?.readOnlyHint !== true) {
+    return { ok: false, reason: 'agentstack.discover must declare annotations.readOnlyHint=true' };
+  }
+  if (discover && discover.inputSchema?.type !== 'object') {
+    return { ok: false, reason: 'agentstack.discover inputSchema must be an object' };
+  }
   return { ok: true };
 }
 
 /** @param {object[]} tools */
 export function evaluateExecuteInputSchema(tools) {
-  const schema = tools[0]?.inputSchema;
+  const execute = Array.isArray(tools)
+    ? tools.find((tool) => tool?.name === MCP_EXECUTE_TOOL_CANONICAL)
+    : tools;
+  const schema = execute?.inputSchema;
   if (!schema || typeof schema !== 'object') {
     return { ok: false, reason: 'agentstack.execute missing inputSchema' };
   }

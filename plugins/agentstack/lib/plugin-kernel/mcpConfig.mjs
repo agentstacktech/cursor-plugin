@@ -236,30 +236,6 @@ export function isCursorMirrorBearer(accessToken) {
   return isDeviceCodeMcpBearer(raw);
 }
 
-/**
- * Write a mirrorable JWT (Connect oauth_access_token or browser user_token) into ~/.cursor/mcp.json.
- * Device Code PATs must use {@link applyAgentstackMcpBearer}.
- */
-export function applyAgentstackMirrorBearer(cfg, { accessToken, baseUrl, projectId } = {}) {
-  const raw = String(accessToken || '').trim();
-  if (!isCursorMirrorBearer(raw)) {
-    throw new Error('applyAgentstackMirrorBearer requires oauth_access_token, user_token, or Device Code PAT');
-  }
-  const root = cfg && typeof cfg === 'object' ? cfg : {};
-  root.mcpServers = root.mcpServers || {};
-  const existing = root.mcpServers.agentstack || {};
-  const prevHeaders = existing.headers && typeof existing.headers === 'object' ? existing.headers : {};
-  const headers = {
-    ...prevHeaders,
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${raw}`,
-  };
-  delete headers['X-API-Key'];
-  stampAgentstackProjectHeader(headers, resolveAgentstackProjectPin(prevHeaders, projectId));
-  root.mcpServers.agentstack = leanAgentstackServer(existing, { baseUrl, headers });
-  return root;
-}
-
 export function applyAgentstackMcpBearer(cfg, { accessToken, baseUrl, projectId } = {}) {
   if (!isDeviceCodeMcpBearer(accessToken)) {
     throw new Error(
@@ -311,10 +287,7 @@ export function agentstackAuthHeaders(cfg) {
     return out;
   };
   if (bearer && isDeviceCodeMcpBearer(bearer)) {
-    const payload = decodeJwtPayload(bearer);
-    const bearerExpired =
-      typeof payload?.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000);
-    if (!bearerExpired) return stampPid({ Authorization: `Bearer ${bearer}` });
+    return stampPid({ Authorization: `Bearer ${bearer}` });
   }
   const apiKey = typeof h['X-API-Key'] === 'string' ? h['X-API-Key'].trim() : '';
   if (apiKey) {
@@ -384,7 +357,7 @@ export function pluginMcpOAuthError(cfg) {
  * Plugin MCP is OAuth URL-only; Device Code still writes ~/.cursor/mcp.json for hooks.
  *
  * @param {object|null} cfg
- * @returns {{ kind: 'unsigned'|'placeholder'|'null_caps'|'expired_pat'|'ok', additionalContext: string|null, authMode?: 'api_key'|'bearer_pat'|'bearer_other' }}
+ * @returns {{ kind: 'unsigned'|'placeholder'|'null_caps'|'ok', additionalContext: string|null, authMode?: 'api_key'|'bearer_pat'|'bearer_other' }}
  */
 export function describeAgentstackAuthGate(cfg) {
   const h = agentstackMcpHeaderBlock(cfg);
@@ -420,29 +393,7 @@ export function describeAgentstackAuthGate(cfg) {
         'Using X-API-Key for MCP. Remove stale Authorization Bearer (browser user_token) from mcp.json ' +
         'to avoid confusion — hooks prefer valid PAT Bearer when present.';
     }
-    if (
-      rawBearer &&
-      isDeviceCodeMcpBearer(rawBearer) &&
-      desc.expInSec !== null &&
-      desc.expInSec <= 0
-    ) {
-      additionalContext =
-        'The configured Device Code PAT has expired; hooks will use X-API-Key until you run ' +
-        `${AUTHORIZE_SLASH} to renew it.`;
-    }
     return { kind: 'ok', additionalContext, authMode: 'api_key' };
-  }
-  if (
-    rawBearer &&
-    isDeviceCodeMcpBearer(rawBearer) &&
-    desc.expInSec !== null &&
-    desc.expInSec <= 0
-  ) {
-    return {
-      kind: 'expired_pat',
-      additionalContext:
-        `AgentStack Device Code PAT has expired. Run ${AUTHORIZE_SLASH} and approve the browser prompt, then Reload Window.`,
-    };
   }
   if (rawBearer) {
     if (desc.jwtType === 'user_token' || desc.jwtType === 'oauth_access_token') {
@@ -475,7 +426,7 @@ export function describeAgentstackAuthGate(cfg) {
  */
 export function gateNeedsDeviceLogin(kind, { includeUnsigned = false } = {}) {
   if (kind === 'unsigned') return includeUnsigned;
-  return kind === 'placeholder' || kind === 'null_caps' || kind === 'expired_pat';
+  return kind === 'placeholder' || kind === 'null_caps';
 }
 
 /**
@@ -510,25 +461,12 @@ function peekJwtPayload(bearer) {
 export function bearerExpWarn(auth) {
   if (!auth?.expInSec && auth?.expInSec !== 0) return null;
   if (auth.expInSec < 0) {
-    return {
-      level: 'error',
-      reconnectRequired: true,
-      message:
-        'reconnect_required=true — Bearer expired. Connect https://agentstack.tech/mcp/connect or /agentstack-authorize',
-    };
+    return { level: 'error', message: 'Bearer expired — Connect on plugin MCP or /agentstack-authorize' };
   }
   if (auth.expInSec < 600) {
     return {
       level: 'warn',
-      reconnectRequired: true,
-      message: `reconnect_soon=true — Bearer expires in ${Math.round(auth.expInSec / 60)}m. Connect on plugin MCP (G-A174) or Reload Window`,
-    };
-  }
-  if (auth.expInSec < 45 * 60) {
-    return {
-      level: 'info',
-      reconnectRequired: false,
-      message: `auth_expiring_soon — Bearer expires in ${Math.round(auth.expInSec / 60)}m (session-start will try refresh_token when stored)`,
+      message: `Bearer expires in ${Math.round(auth.expInSec / 60)}m — Connect on plugin MCP before it lapses`,
     };
   }
   return null;

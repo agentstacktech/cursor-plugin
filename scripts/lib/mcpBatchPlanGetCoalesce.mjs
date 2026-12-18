@@ -1,7 +1,28 @@
 /**
- * Client-side dedupe for repeated agents.plan_get in one execute batch (W2.2 / log 094533).
- * Server coalesces too; this avoids shipping 8–11 identical plan_get steps from ad-hoc multi scripts.
+ * Conservative coalescing for adjacent anonymous agents.plan_get rows.
+ * Named steps and batches with references keep their full step identity.
  */
+
+function containsStepReference(value, seen = new Set()) {
+  if (typeof value === 'string') return value.includes('{{');
+  if (!value || typeof value !== 'object' || seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => containsStepReference(item, seen));
+  }
+  const record = /** @type {Record<string, unknown>} */ (value);
+  if (typeof record.from === 'string' && record.from.trim()) return true;
+  if (Object.prototype.hasOwnProperty.call(record, '$ref')) return true;
+  return Object.values(record).some((item) => containsStepReference(item, seen));
+}
+
+function stableJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const record = /** @type {Record<string, unknown>} */ (value);
+  const keys = Object.keys(record).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`;
+}
 
 /**
  * @param {import('./mcpOpPresets.mjs').platformIntakeTailBatch extends (...args: any) => infer R ? R : never} batch
@@ -10,55 +31,45 @@ export function coalesceDuplicatePlanGetInBatch(batch) {
   const steps = batch?.steps;
   if (!Array.isArray(steps) || steps.length < 2) return { batch, dropped: 0 };
 
-  const keepIndex = new Map();
-  const dropIndices = new Set();
-  const idMap = new Map();
-
-  for (let i = 0; i < steps.length; i += 1) {
-    const step = steps[i];
-    if (step?.action !== 'agents.plan_get') continue;
-    const fp = planGetFingerprint(step.params);
-    if (!fp) continue;
-    const prev = keepIndex.get(fp);
-    if (prev !== undefined) {
-      dropIndices.add(i);
-      if (step.id && steps[prev]?.id) idMap.set(String(step.id), String(steps[prev].id));
-      continue;
-    }
-    keepIndex.set(fp, i);
+  // Removing anonymous rows changes step_N IDs. The step contract is deliberately
+  // allowlisted: future metadata may add dependencies, conditions, or receipt
+  // semantics, so unknown fields must keep the original rows intact.
+  if (
+    steps.some(
+      (step) => {
+        if (!step || typeof step !== 'object' || Array.isArray(step)) return true;
+        if (Object.keys(step).some((key) => key !== 'action' && key !== 'params')) return true;
+        return containsStepReference(step);
+      },
+    ) ||
+    containsStepReference(batch)
+  ) {
+    return { batch, dropped: 0 };
   }
 
-  if (dropIndices.size === 0) return { batch, dropped: 0, idMap };
+  const nextSteps = [];
+  let previousFingerprint = null;
+  let dropped = 0;
+  for (const step of steps) {
+    if (step?.action !== 'agents.plan_get') {
+      nextSteps.push(step);
+      previousFingerprint = null;
+      continue;
+    }
+    let fingerprint = null;
+    try {
+      fingerprint = stableJson(step.params ?? {});
+    } catch {
+      // Non-JSON/cyclic inputs keep their independent step semantics.
+    }
+    if (fingerprint !== null && fingerprint === previousFingerprint) {
+      dropped += 1;
+      continue;
+    }
+    nextSteps.push(step);
+    previousFingerprint = fingerprint;
+  }
 
-  const nextSteps = steps
-    .filter((_, i) => !dropIndices.has(i))
-    .map((step) => {
-      if (!Array.isArray(step.dependsOn) || !step.dependsOn.length) return step;
-      return {
-        ...step,
-        dependsOn: step.dependsOn.map((id) => idMap.get(String(id)) || id),
-      };
-    });
-  return {
-    batch: { ...batch, steps: nextSteps },
-    dropped: dropIndices.size,
-    idMap,
-  };
-}
-
-/** @param {Record<string, unknown>} params */
-function planGetFingerprint(params) {
-  if (!params || typeof params !== 'object') return '';
-  const p = params;
-  return JSON.stringify({
-    project_id: p.project_id ?? '',
-    detail: p.detail ?? 'compact',
-    home: p.home ?? 'project',
-    env_uuid: p.env_uuid ?? p.generation_env_uuid ?? '',
-    node_id: p.node_id ?? '',
-    page_id: p.page_id ?? '',
-    limit: p.limit ?? '',
-    projection: p.projection ?? '',
-    public_summary: p.public_summary ?? false,
-  });
+  if (dropped === 0) return { batch, dropped: 0 };
+  return { batch: { ...batch, steps: nextSteps }, dropped };
 }

@@ -46,6 +46,28 @@ export function mergeCatalogDelta(existingActions, deltaPayload) {
  */
 export function isCatalogDeltaPayload(payload) {
   if (!payload || typeof payload !== 'object') return false;
+  if (payload.delta_fallback) return false;
   if (payload.delta === true) return true;
   return Boolean(payload.domains && (payload.removed_actions || payload.since_etag));
+}
+
+/** Server returned full catalog because prior etag was unknown (`delta_fallback`). */
+export function isCatalogDeltaFallbackFull(payload) {
+  return Boolean(payload && typeof payload === 'object' && payload.delta_fallback);
+}
+
+/**
+ * @param {{ action: string }[]} existingActions
+ * @param {object} responseBody — delta partial, full fallback, or full catalog
+ * @param {(body: unknown) => { action: string }[]} flattenFull
+ */
+export function resolveCatalogActionsAfterFetch(existingActions, responseBody, flattenFull) {
+  if (isCatalogDeltaFallbackFull(responseBody)) {
+    return flattenFull(responseBody);
+  }
+  if (responseBody?.delta === true || isCatalogDeltaPayload(responseBody)) {
+    return mergeCatalogDelta(existingActions, responseBody);
+  }
+  const flat = flattenFull(responseBody);
+  return flat.length ? flat : existingActions;
 }

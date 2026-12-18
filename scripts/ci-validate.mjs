@@ -45,7 +45,6 @@ const STEPS = [
   ['test-kernel-catalog', ['scripts/test-kernel-catalog.mjs']],
   ['test-batch-semantic-anchor', ['scripts/test-batch-semantic-anchor.mjs']],
   ['test-mcp-batch-plan-get-coalesce', ['scripts/test-mcp-batch-plan-get-coalesce.mjs']],
-  ['test-mcp-batch-step-dedupe', ['scripts/test-mcp-batch-step-dedupe.mjs']],
 ];
 
 function run(label, args) {

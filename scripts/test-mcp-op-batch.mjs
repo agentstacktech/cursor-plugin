@@ -20,6 +20,6 @@ const dup = {
   ],
 };
 const prepped = prepareOperatorExecuteBatch(dup, { projectId: 1 });
-assert.equal(prepped.stepsDropped, 1);
-assert.equal(prepped.batch.steps.length, 1);
-console.log('✔ prepareOperatorExecuteBatch dedupes identical steps');
+assert.equal(prepped.batch.steps.length, 2);
+assert.deepEqual(prepped.batch.steps.map((step) => step.id), ['s1', 's2']);
+console.log('✔ prepareOperatorExecuteBatch preserves distinct logical steps');

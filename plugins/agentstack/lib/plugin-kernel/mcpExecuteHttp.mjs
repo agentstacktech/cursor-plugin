@@ -3,68 +3,28 @@
  * Bridge when Cursor plugin MCP (plugin-agentstack-*) is unsigned but Device Code wrote user-agentstack.
  */
 
-import { MCP_EXECUTE_TOOL_ALIAS, toolsCallErrorDetail } from './mcpSurfaceProbe.mjs';
 import {
-  abortSignalTimeout,
-  mergeAbortSignals,
-  readJsonBody,
-} from './mcpFetchSignals.mjs';
+  MCP_EXECUTE_TOOL_ALIAS,
+  MCP_READ_TOOL_CANONICAL,
+  toolsCallErrorDetail,
+} from './mcpSurfaceProbe.mjs';
 import {
   isRetryableMcpHttpStatus,
-  isRetryableMcpJsonRpcShed,
-  jsonRpcShedRetryDelayMs,
   retryDelayMs,
   sleep,
 } from './mcpTransportPolicy.mjs';
-import { MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS } from '../../../../scripts/lib/mcpTransportBudgets.mjs';
-
-export const MCP_READ_TOOL_ALIAS = 'agentstack_read';
 
 /**
  * @param {string} baseUrl
  * @param {Record<string, string>} authHeaders
- * @param {string} toolName
- * @param {object} payload
- * @param {{ timeoutMs?: number, maxAttempts?: number, signal?: AbortSignal }} [opts]
- * @returns {Promise<object>}
+ * @param {object} payload agentstack.execute body (steps, context, options)
+ * @returns {Promise<object>} parsed execute result (structuredContent or JSON text)
  */
-export async function postAgentstackToolsCall(
-  baseUrl,
-  authHeaders,
-  toolName,
-  payload,
-  opts = {},
-) {
+async function postAgentstackToolsCall(baseUrl, authHeaders, toolName, payload) {
   const root = String(baseUrl || 'https://agentstack.tech').replace(/\/$/, '');
-  const envAttempts = Number(process.env.AGENTSTACK_MCP_HTTP_MAX_ATTEMPTS || '');
-  const maxAttempts = Math.max(
-    1,
-    Math.min(
-      4,
-      Number.isFinite(envAttempts) && envAttempts > 0
-        ? envAttempts
-        : Number(opts.maxAttempts ?? 4),
-    ),
-  );
-  const envTimeout = Number(
-    process.env.AGENTSTACK_MCP_FETCH_TIMEOUT_MS || MCP_SYNC_BATCH_CLIENT_TIMEOUT_MS,
-  );
-  const timeoutMs = Math.max(15_000, Number(opts.timeoutMs ?? envTimeout));
-  const connectBudgetMs = Math.min(
-    timeoutMs,
-    Math.max(8_000, Number(process.env.AGENTSTACK_MCP_CONNECT_TIMEOUT_MS || 25_000)),
-  );
+  const maxAttempts = 4;
   let res;
-  let body;
-  let prevWasJsonShed = false;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const attemptTimeoutMs =
-      attempt > 0 &&
-      res != null &&
-      (isRetryableMcpHttpStatus(res.status) || prevWasJsonShed)
-        ? connectBudgetMs
-        : timeoutMs;
-    const signal = mergeAbortSignals(attemptTimeoutMs, opts.signal);
     res = await fetch(`${root}/mcp`, {
       method: 'POST',
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
@@ -74,46 +34,17 @@ export async function postAgentstackToolsCall(
         params: { name: toolName, arguments: payload },
         id: 2,
       }),
-      signal,
     });
-    const bodyReadMs = Math.min(
-      timeoutMs,
-      Math.max(5_000, Number(process.env.AGENTSTACK_MCP_BODY_READ_TIMEOUT_MS || 30_000)),
-    );
-    body = await readJsonBody(res, abortSignalTimeout(bodyReadMs));
-    const httpRetry =
-      !res.ok && isRetryableMcpHttpStatus(res.status) && attempt < maxAttempts - 1;
-    const jsonRpcRetry =
-      res.ok && isRetryableMcpJsonRpcShed(body) && attempt < maxAttempts - 1;
-    if (httpRetry) {
-      await sleep(retryDelayMs(res, attempt));
-      continue;
+    if (res.ok || !isRetryableMcpHttpStatus(res.status) || attempt >= maxAttempts - 1) {
+      break;
     }
-    if (jsonRpcRetry) {
-      await sleep(jsonRpcShedRetryDelayMs(body, res, attempt));
-      prevWasJsonShed = true;
-      continue;
-    }
-    prevWasJsonShed = false;
-    break;
+    await sleep(retryDelayMs(res, attempt));
   }
   if (!res.ok) {
-    const trace = res.headers?.get?.('x-trace-id') || res.headers?.get?.('X-Trace-Id');
-    const traceHint = trace ? ` trace=${trace}` : '';
-    const warmingHint =
-      res.status === 503
-        ? ' (upstream_unavailable — wait ~15s after deploy; retry system.ping or discovery.list)'
-        : res.status === 500
-          ? ' (transient — retry or AGENTSTACK_MCP_RETRY_500=1)'
-          : '';
-    throw new Error(`tools/call HTTP ${res.status}${warmingHint}${traceHint}`);
+    throw new Error(`tools/call HTTP ${res.status}`);
   }
+  const body = await res.json();
   if (body?.error) {
-    if (isRetryableMcpJsonRpcShed(body)) {
-      const err = new Error(body.error.message || 'mcp_server_busy');
-      err.code = 'mcp_server_busy';
-      throw err;
-    }
     throw new Error(body.error.message || 'MCP JSON-RPC error');
   }
   if (body?.result?.isError !== false) {
@@ -134,18 +65,16 @@ export async function postAgentstackToolsCall(
   return body?.result ?? {};
 }
 
-export async function postAgentstackExecute(baseUrl, headers, payload, opts = {}) {
-  return postAgentstackToolsCall(
-    baseUrl,
-    headers,
-    MCP_EXECUTE_TOOL_ALIAS,
-    payload,
-    opts,
-  );
+/** @param {object} [opts] @param {number} [opts.timeoutMs] unused; kept for API parity with executeReadBatch */
+export async function postAgentstackExecute(baseUrl, authHeaders, payload, opts = {}) {
+  void opts;
+  return postAgentstackToolsCall(baseUrl, authHeaders, MCP_EXECUTE_TOOL_ALIAS, payload);
 }
 
-export async function postAgentstackRead(baseUrl, headers, payload, opts = {}) {
-  return postAgentstackToolsCall(baseUrl, headers, MCP_READ_TOOL_ALIAS, payload, opts);
+/** Read/evaluate channel — same wire shape as execute; server rejects writes. */
+export async function postAgentstackRead(baseUrl, authHeaders, payload, opts = {}) {
+  void opts;
+  return postAgentstackToolsCall(baseUrl, authHeaders, MCP_READ_TOOL_CANONICAL, payload);
 }
 
 /**

@@ -12,6 +12,9 @@ import {
   tenantActionsFromCatalog,
   buildTenantCapabilitySnapshot,
 } from '../plugins/agentstack/lib/plugin-kernel/mcpActionsCatalog.mjs';
+import {
+  evaluateMcpToolSurface as evaluateRuntimeMcpToolSurface,
+} from '../plugins/agentstack/lib/plugin-kernel/mcpSurfaceProbe.mjs';
 import { filterTenantActions, inferDocAudience } from '../plugins/agentstack/lib/plugin-kernel/docAudienceFilter.mjs';
 import {
   applyAgentstackMcpBearer,
@@ -38,12 +41,13 @@ import {
   pluginMcpRuntimeCacheError,
 } from '../plugins/agentstack/lib/plugin-kernel/pluginMcpRuntimeSync.mjs';
 import {
-  evaluateSingleToolSurface,
+  evaluateMcpToolSurface,
   MCP_EXECUTE_TOOL_CANONICAL,
   minimalExecuteToolFixture,
   toolsCallErrorDetail,
   interpretPluginCacheProbe,
   pluginCacheMcpPostContext,
+  probePluginCacheToolsList,
 } from './lib/mcpSurfaceProbe.mjs';
 import {
   extractMcpAction,
@@ -169,7 +173,84 @@ assert.deepEqual(stripLeanServerKeys({ url: 'https://x/mcp', tools: {}, baseUrl:
   url: 'https://x/mcp',
 });
 
-assert.equal(evaluateSingleToolSurface([minimalExecuteToolFixture()]).ok, true);
+const readToolFixture = {
+  name: 'agentstack.read',
+  inputSchema: { type: 'object', properties: { steps: { type: 'array' } } },
+  annotations: { readOnlyHint: true },
+};
+const discoverToolFixture = {
+  name: 'agentstack.discover',
+  inputSchema: { type: 'object' },
+  annotations: { readOnlyHint: true },
+};
+assert.equal(evaluateMcpToolSurface([minimalExecuteToolFixture(), readToolFixture]).ok, true);
+assert.equal(
+  evaluateRuntimeMcpToolSurface([minimalExecuteToolFixture(), readToolFixture]).ok,
+  true,
+);
+assert.equal(
+  evaluateRuntimeMcpToolSurface([
+    minimalExecuteToolFixture(),
+    readToolFixture,
+    discoverToolFixture,
+  ]).ok,
+  true,
+);
+assert.equal(evaluateMcpToolSurface([readToolFixture, minimalExecuteToolFixture()]).ok, true);
+assert.equal(
+  evaluateMcpToolSurface([
+    minimalExecuteToolFixture(),
+    readToolFixture,
+    discoverToolFixture,
+  ]).ok,
+  true,
+);
+assert.match(
+  evaluateMcpToolSurface([
+    minimalExecuteToolFixture(),
+    readToolFixture,
+    { ...discoverToolFixture, annotations: { readOnlyHint: false } },
+  ]).reason,
+  /read-only object tool/,
+);
+assert.match(
+  evaluateMcpToolSurface([minimalExecuteToolFixture(), readToolFixture, {}]).reason,
+  /unnamed/,
+);
+assert.match(
+  evaluateMcpToolSurface([minimalExecuteToolFixture()]).reason,
+  /missing agentstack\.read/,
+);
+assert.match(
+  evaluateMcpToolSurface([
+    minimalExecuteToolFixture(),
+    { ...readToolFixture, annotations: { readOnlyHint: false } },
+  ]).reason,
+  /annotations\.readOnlyHint=true/,
+);
+assert.match(
+  evaluateMcpToolSurface([
+    minimalExecuteToolFixture(),
+    { ...readToolFixture, inputSchema: { type: 'object' } },
+  ]).reason,
+  /inputSchema missing object steps/,
+);
+assert.match(
+  evaluateMcpToolSurface([
+    minimalExecuteToolFixture(),
+    readToolFixture,
+    readToolFixture,
+  ]).reason,
+  /duplicate agentstack\.read/,
+);
+assert.match(
+  evaluateMcpToolSurface([
+    minimalExecuteToolFixture(),
+    readToolFixture,
+    { name: 'legacy.extra' },
+  ]).reason,
+  /unexpected legacy\.extra/,
+);
 const unsignedCache = pluginCacheMcpPostContext({
   mcpServers: { agentstack: { type: 'streamable-http', url: 'https://agentstack.tech/mcp' } },
 });
@@ -178,11 +259,27 @@ assert.equal(
   interpretPluginCacheProbe({
     signed: false,
     toolCount: 1,
-    surface: evaluateSingleToolSurface([minimalExecuteToolFixture()]),
+    surface: evaluateMcpToolSurface([minimalExecuteToolFixture(), readToolFixture]),
   }).cursorLikelyZeroTools,
   false,
 );
-assert.equal(evaluateSingleToolSurface([{ name: 'a' }, { name: 'b' }]).ok, false);
+assert.equal(evaluateMcpToolSurface([{ name: 'a' }, { name: 'b' }]).ok, false);
+const originalFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      result: { tools: [minimalExecuteToolFixture(), readToolFixture] },
+    }),
+  });
+  const probe = await probePluginCacheToolsList({
+    mcpServers: { agentstack: { type: 'streamable-http', url: 'https://agentstack.tech/mcp' } },
+  });
+  assert.equal(probe.surface.ok, true);
+  assert.equal(probe.cursorLikelyZeroTools, false);
+} finally {
+  globalThis.fetch = originalFetch;
+}
 assert.match(
   toolsCallErrorDetail({
     result: {

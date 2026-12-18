@@ -35,7 +35,7 @@ import {
   resetPluginCacheMcpToOAuthOnly,
 } from '../plugins/agentstack/lib/plugin-kernel/pluginMcpRuntimeSync.mjs';
 import {
-  evaluateSingleToolSurface,
+  evaluateMcpToolSurface,
   postToolsList,
   postToolsCallAuthGetProfile,
   postToolsCallExecuteAlias,
@@ -84,7 +84,7 @@ function fail(msg) {
   fails += 1;
 }
 
-/** Opt-in beacon when live tools/list is not single-tool (Wave 7 observability). */
+/** Opt-in beacon when live tools/list violates the canonical MCP entry surface. */
 function maybeEmitDuplicateSurfaceBeacon(tools) {
   let optIn = false;
   try {
@@ -266,8 +266,8 @@ if (fs.existsSync(cacheRoot)) {
         } else if (probe.surface.ok) {
           ok(
             probe.signed
-              ? `plugin cache tools/list @ ${tag}: 1 tool`
-              : `plugin cache tools/list @ ${tag}: 1 tool (OAuth URL-only; Connect signs the plugin)`,
+              ? `plugin cache tools/list @ ${tag}: execute + read surface`
+              : `plugin cache tools/list @ ${tag}: execute + read surface (OAuth URL-only; Connect signs the plugin)`,
           );
         } else {
           warn(`plugin cache tools/list @ ${tag}: ${probe.surface.reason}`);
@@ -444,10 +444,10 @@ if (!fs.existsSync(MCP)) {
     if (auth && !wantQuick) {
       try {
         const tools = await postToolsList(BASE_URL, auth);
-        const verdict = evaluateSingleToolSurface(tools);
-        if (verdict.ok) ok('tools/list returns 1 tool (agentstack.execute)');
+        const verdict = evaluateMcpToolSurface(tools);
+        if (verdict.ok) ok('tools/list returns execute + read (optional discover)');
         else {
-          warn(`tools/list: ${verdict.reason} — deploy core 0.4.16 if >1`);
+          warn(`tools/list contract mismatch: ${verdict.reason}`);
           maybeEmitDuplicateSurfaceBeacon(tools);
         }
       } catch (e) {

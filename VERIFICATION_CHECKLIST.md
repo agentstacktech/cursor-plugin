@@ -4,8 +4,9 @@
 |------|----------|-------------|--------|
 | 2026-07-17 | automated | local validate + smoke-local L1–L2 | PASS |
 | 2026-08-07 | automated | validate + smoke + audit-cursor-plugin + MCP contract tests (40) | PASS |
-| 2026-08-07 | automated | `verify-mcp-surface-e2e.mjs` — prod tools/list=1, tools/call alias OK | PASS |
-| _pending_ | human | Cursor UI §3 — Reload Window, confirm 1 server + 1 tool in MCP panel | _after refresh-cursor-runtime --fix_ |
+| 2026-08-07 | automated | `verify-mcp-surface-e2e.mjs` — prod tools/list=1 at that release, tools/call alias OK | PASS |
+| _pending_ | automated | Current tools/list contract: execute + read, optional discover; verify against live MCP | _run verify-mcp-surface-e2e.mjs_ |
+| _pending_ | human | Cursor UI §3 — Reload Window, confirm 1 server and execute/read entries in MCP panel | _after refresh-cursor-runtime --fix_ |
 
 ## 0. Prerequisites
 
@@ -34,8 +35,8 @@
 Run `node scripts/verify-mcp-surface-e2e.mjs` for automated API checks (tools/list, alias `tools/call`, plugin plane).
 
 - [ ] Cursor shows AgentStack MCP **in the plugin panel** (0.4.18 URL-only `mcp.json`). Click **Connect** if needed. Device Code `user-agentstack` may also be present. Empty Bearer on `plugin-agentstack-*` is still G-A162. *Human: Reload Window after `refresh-cursor-runtime.mjs --fix`.*
-- [ ] Tools panel shows **one** `agentstack_execute` tool. *Human: confirm in Cursor UI.*
-- [x] `POST /mcp` `tools/list` returns exactly 1 tool named `agentstack.execute` — **verified prod 2026-08-07**.
+- [ ] Tools panel exposes the `agentstack.execute` and read-only `agentstack.read` entry points without duplicate aliases. *Human: confirm in Cursor UI.*
+- [ ] `POST /mcp` `tools/list` returns `agentstack.execute` + `agentstack.read` (optional `agentstack.discover`) — **verify live with `verify-mcp-surface-e2e.mjs`**.
 - [x] `tools/call` with `agentstack_execute` succeeds (Postel backward compat) — **verified prod 2026-08-07**.
 - [ ] `/agentstack-capability-matrix` prints actions grouped by domain (live `GET /mcp/actions`).
 

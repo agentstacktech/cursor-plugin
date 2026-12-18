@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * CI: Phase 0 skip-tail must not re-trigger artifact repair (t67/t70 regression guard).
+ * CI: skip-tail reuses fresh metrics and repairs once only when the cache is stale/missing.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -18,19 +18,31 @@ const bundled = join(
 
 /** @param {string} src @param {string} label */
 function assertSkipContract(src, label) {
-  if (
-    !/if \(intakeTailSkipsBacklogSummary\(\) && !reportsStep\) \{\s*return false;/s.test(
-      src,
-    )
-  ) {
-    throw new Error(`${label}: skip tail without reports must return false (metrics not missing)`);
+  const marker = 'if (intakeTailSkipsBacklogSummary() && !reportsStep) {';
+  const start = src.indexOf(marker);
+  if (start < 0) throw new Error(`${label}: missing skip-tail metrics branch`);
+  const open = src.indexOf('{', start);
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === '{') depth += 1;
+    if (src[i] === '}') depth -= 1;
+    if (depth === 0) {
+      end = i + 1;
+      break;
+    }
   }
+  const branch = src.slice(start, end);
+  const cacheRead = branch.indexOf('readRecentArtifactOpenCounts(pid, planRevN)');
+  const cachedReturn = branch.indexOf('if (carried?.open_count != null) return false;');
+  const missingReturn = branch.indexOf('return true;');
   if (
-    /if \(intakeTailSkipsBacklogSummary\(\) && !reportsStep\) \{\s*return true;/s.test(
-      src,
-    )
+    !branch.includes("b.orphan_count_source === 'skip_orphan_zero'") ||
+    cacheRead < 0 ||
+    cachedReturn < cacheRead ||
+    missingReturn < cachedReturn
   ) {
-    throw new Error(`${label}: forbidden skip-tail repair regression (return true)`);
+    throw new Error(`${label}: skip-tail must reuse fresh cached metrics and repair only when they are missing`);
   }
   if (!/function skipOrphanZeroBacklog/.test(src)) {
     throw new Error(`${label}: missing skipOrphanZeroBacklog helper`);

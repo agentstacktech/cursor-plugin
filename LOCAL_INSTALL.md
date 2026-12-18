@@ -111,8 +111,8 @@ Cursor may keep a snapshot under:
 | 3 | **Reload Window** in Cursor |
 | 4 | Confirm plugin panel shows AgentStack MCP — click **Connect**. Device Code `user-agentstack` may also be present |
 | 5 | `node scripts/diagnose-local.mjs` — must pass `mcpServers=./mcp.json` and OAuth-safe plugin mcp.json |
-| 6 | After **core** deploy: `POST /mcp/cache/clear`; `tools/list` must return 1 tool |
-| 7 | If prod still lists 2 tools, core is not on 0.4.16 yet — wait for deploy before re-testing Cursor |
+| 6 | After **core** deploy: `POST /mcp/cache/clear`; `tools/list` must include `agentstack.execute` + `agentstack.read` (and may include `agentstack.discover`) |
+| 7 | Diagnose missing, duplicate, or unexpected entry tools with `node scripts/diagnose-local.mjs`; more than one row is expected |
 
 Backward compat: existing clients may still call `tools/call` with `agentstack_execute`; only `tools/list` is single-name.
 
