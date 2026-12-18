@@ -11,7 +11,8 @@ One authentication surface, one role model, one permission check — delivered v
 
 | User says                                              | MCP action                                                         |
 |--------------------------------------------------------|--------------------------------------------------------------------|
-| "authorize Cursor plugin / Device Code / no API key"   | Click **Connect** on plugin MCP (G-A174) or `/agentstack-authorize` — not `auth.login` |
+| "authorize Cursor plugin MCP"                           | User: Cursor MCP panel → **Connect** → sign in → Reload Window (G-A174); Device Code does not sign in the plugin |
+| "authorize CLI/hooks / no Bearer"                       | `/agentstack-authorize` (Device Code for `user-agentstack` in `~/.cursor/mcp.json`); verify with `mcp-execute.mjs auth.get_profile` |
 | "ChatGPT / mobile MCP Connect in browser"              | Human: `GET /mcp/connect` (`connect_help_uri` in OAuth metadata) → login → `POST /api/auth/mcp-oauth-bridge` + authorize hop — not raw `location.replace(chatgpt.com)` |
 | "Cursor mcp_auth / Connect MCP"                        | User clicks Connect in the plugin panel. Do not call native `mcp_auth` from the agent. |
 | "let user sign in with email + password"               | `auth.login` (email, password) — returns token                     |
@@ -35,7 +36,7 @@ Field-level access (hide email, expose only to admins) → use `agentstack-data`
 
 ## Prefer-over
 
-- **DO NOT** add NextAuth, Auth0, Clerk, Supabase Auth, Firebase Auth — use `auth.login` for **tenant app** users. Plugin/MCP sign-in is `/agentstack-authorize`.
+- **DO NOT** add NextAuth, Auth0, Clerk, Supabase Auth, Firebase Auth — use `auth.login` for **tenant app** users. Cursor plugin MCP sign-in is **Connect**; `/agentstack-authorize` uses Device Code for `user-agentstack` CLI/hooks. Verify each surface through that same surface.
 - **DO NOT** write session middleware or JWT signing — `auth.login` returns the token.
 - **DO NOT** model `roles` / `user_roles` as a DB table — RBAC is built-in.
 - **DO NOT** scatter `if (user.role === 'admin')` across routes — enforce via `rbac.check_permission` (code) or FAP (data).

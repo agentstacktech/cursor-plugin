@@ -207,15 +207,19 @@ function readArtifactPlanWorkGraphPressure(raw) {
       if (!summary || summary.kind !== 'agents.plan_get') continue;
       const counts = summary.summary?.counts_by_status ?? summary.counts_by_status ?? {};
       const blocked = Number(counts.blocked || 0);
+      const pending = Number(counts.pending || 0);
+      const ready = Number(counts.ready || 0);
       const wip = Number(summary.summary?.wip ?? summary.wip ?? 0);
       const inProgress = Number(counts.in_progress || 0);
-      if (blocked > 0 || wip > 0 || inProgress > 0) return true;
+      if (blocked > 0 || pending > 0 || ready > 0 || wip > 0 || inProgress > 0) return true;
     }
     const plan = raw?.plan_summary?.counts_by_status;
     if (plan) {
       const blocked = Number(plan.blocked || 0);
+      const pending = Number(plan.pending || 0);
+      const ready = Number(plan.ready || 0);
       const inProgress = Number(plan.in_progress || 0);
-      if (blocked > 0 || inProgress > 0) return true;
+      if (blocked > 0 || pending > 0 || ready > 0 || inProgress > 0) return true;
     }
   } catch {
     /* ignore */

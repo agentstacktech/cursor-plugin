@@ -1,11 +1,11 @@
 ---
 name: agentstack-authorize
-description: Authorize AgentStack MCP via Device Code (browser, no API key). Writes ~/.cursor/mcp.json.
+description: Authorize AgentStack CLI/hooks via Device Code. Writes ~/.cursor/mcp.json; plugin MCP still requires Cursor Connect.
 ---
 
 # /agentstack-authorize
 
-One-shot plugin sign-in (Device Code). Plugin MCP also appears after Reload — click **Connect** (G-A174). This command writes `~/.cursor/mcp.json` for hooks. Do **not** ship an empty `${AGENTSTACK_ACCESS_TOKEN}` in plugin `mcp.json`.
+One-shot Device Code sign-in for `user-agentstack` CLI/hooks. This command writes `~/.cursor/mcp.json`; it does **not** authenticate `plugin-agentstack-*`. For plugin MCP, the user must separately click **Connect** in Cursor's MCP panel and Reload Window (G-A174). Do **not** ship an empty `${AGENTSTACK_ACCESS_TOKEN}` in plugin `mcp.json`.
 
 Do **not** ask which scopes. Do **not** paste an API key. Do **not** call tenant `auth.login`.
 
@@ -19,17 +19,17 @@ Do **not** ask which scopes. Do **not** paste an API key. Do **not** call tenant
 node ./hooks/scripts/device-code.mjs --scope-preset=full
 ```
 
-4. The script prints `Open:` + `Code:`, opens `https://agentstack.tech/activate?user_code=…`, and polls until approved. New agent chats also auto-spawn this script via `sessionStart --from-hook` when MCP is unsigned / placeholder / `service_caps=null` (opt out: `AGENTSTACK_DISABLE_AUTO_LOGIN=1`).
-5. After success: tell the user **Developer: Reload Window**. Expect **plugin AgentStack MCP** (click Connect if needed) **and** `user-agentstack` from `~/.cursor/mcp.json`.
+4. The script prints `Open:` + `Code:`, opens `https://agentstack.tech/activate?user_code=…`, and polls until approved. New agent chats may auto-start Device Code via `sessionStart --from-hook` for a placeholder, expired PAT, or `service_caps=null` in `user-agentstack`. A missing Bearer is Connect-first for plugin MCP; it only auto-starts Device Code when `AGENTSTACK_AUTO_DEVICE_LOGIN_UNSIGNED=1` is set. Opt out with `AGENTSTACK_DISABLE_AUTO_LOGIN=1`.
+5. After success: tell the user **Developer: Reload Window**. This authorizes `user-agentstack` from `~/.cursor/mcp.json`. To use **plugin AgentStack MCP**, the user must separately click **Connect** in the Cursor MCP panel.
 6. If `projects.get_projects` returns more than one tenant workspace, persist the chosen id to `~/.cursor/agentstack-project` and keep `X-Project-ID` off ecosystem `1`.
-7. Smoke: `agentstack.execute` `{ "steps": [{ "id": "p", "action": "auth.get_profile", "params": {} }] }`. `tools/list` or `system.ping` alone is a false green.
+7. Smoke the CLI/hooks surface with `mcp-execute.mjs auth.get_profile`. If using plugin MCP, run `auth.get_profile` through the plugin after Connect. `tools/list` and `system.ping` alone verify transport only.
 
 ## Recovery
 
 - **`authorization_pending`** — keep polling (not an error).
 - **`expired_token` / code expired** — re-run this command (do not invent a new OAuth client).
-- **Limit exceeded / `invalid_grant`** — Device Code rotates the plugin PAT after G-A166/167 deploy. On current prod a Profile user key still counts as Free `1/1`: revoke the extra key at https://agentstack.tech/user/profile?tab=api, retry once, Reload. If it persists, `/agentstack-diagnose`.
-- **`service_caps_required_in_prod`** — old user PAT with `service_caps=null`. This command mints a Device Code token with explicit caps. Reload after it finishes.
+- **Limit exceeded / `invalid_grant`** — Device Code authorizes `user-agentstack` and is separate from plugin Connect. On current prod a Profile user key still counts as Free `1/1`: revoke the extra key at https://agentstack.tech/user/profile?tab=api, retry once, Reload. If it persists, `/agentstack-diagnose`.
+- **`service_caps_required_in_prod`** — old user PAT with `service_caps=null`. This command mints a Device Code token with explicit caps for `user-agentstack`; plugin MCP still requires Connect separately.
 - **Browser did not open** — print the Activate URL + user code.
 - **MCP still missing in the plugin panel** — Reload Window. Plugin 0.4.18 ships URL-only `mcp.json`. Click **Connect**. If Connect fails, this command still writes `user-agentstack`.
 

@@ -9,12 +9,12 @@ Gene: `core.agents.work_graph.gen1`. One loop. Domain skills run only when `next
 
 ## MCP auth before the loop (agents)
 
-1. `npm run mcp:op -- profile` (or `mcp-execute.mjs auth.get_profile`) — need `session_ready`.
-2. If `not_authenticated` or plugin unsigned: give the user **https://agentstack.tech/mcp/connect** and **https://agentstack.tech/activate**.
-3. Start Device Code: `node provided_plugins/cursor-plugin/scripts/mcp-auth-start.mjs --device-code`.
+1. Probe the surface you will use: `plugin-agentstack-*` → call `auth.get_profile` through the plugin; CLI/hooks (`user-agentstack`) → `npm run mcp:op -- profile` or `mcp-execute.mjs auth.get_profile`. `system.ping` checks transport, not authentication.
+2. If CLI/hooks returns `not_authenticated`, run `/agentstack-authorize` (Device Code) or `mcp-auth-start.mjs --device-code`, then verify again through that CLI. If plugin MCP is unsigned, the user must use Cursor MCP panel → **Connect** → **Reload Window**, then verify through the plugin. Device Code does not authenticate the plugin.
+3. If CLI works but plugin is unsigned, keep using the CLI bridge or Connect the plugin; do not rerun Device Code to fix plugin auth. Never call `mcp_auth` or retry an unsigned plugin call.
 4. Work Graph polls: `npm run mcp:op -- work-next` or `npm run mcp:exec -- --project-id <pid> --compact agents.work_next detail=compact` (DUAL_SURFACE until Connect). Optional ranked choice list: `candidate_count=1..20` on the same poll (e.g. `mcp:exec … agents.work_next candidate_count=10`) — **`work_candidates`** is additive; **still execute `next_action` only** unless you explicitly `agents.plan_claim` with `node_ids` from a candidate’s `claim_params`. Wave reports: `npm run mcp:op -- notify telegram|cursor-ops --text-file ./report.md`.
 
-Do not call `mcp_auth`. Operator auth: [MCP Connect](https://agentstack.tech/mcp/connect) · [Device Code](https://agentstack.tech/activate) · `/agentstack-authorize` · `mcp-execute.mjs auth.get_profile`.
+Do not call `mcp_auth`. Operator auth: [MCP Connect](https://agentstack.tech/mcp/connect) is for plugin MCP; [Device Code](https://agentstack.tech/activate) and `/agentstack-authorize` are for `user-agentstack` CLI/hooks. Verify with `auth.get_profile` on the same surface.
 
 ## Platform Phase 0 (reports ↔ bus ↔ WG)
 
@@ -24,7 +24,7 @@ Never call `discovery.describe` without `params.action`.
 
 ## Read channel (`agentstack.read`)
 
-Use **`agentstack.read`** (not execute) for bootstrap KPIs and trust/analytics snapshots — same step shape, writes stay fail-closed. Recipe **`mcp_read_bootstrap`** / prompt `agentstack_read_bootstrap` with `continueOnError: true`.
+Use **`agentstack.read`** (not execute) for bootstrap KPIs and trust/analytics snapshots — same step shape, writes stay fail-closed. Recipe **`mcp_read_bootstrap`** / prompt `agentstack_read_bootstrap` explicitly sets `continueOnError: true`; omitted/default options remain fail-fast. Independent plain reads continue only with `continueOnError: true` or `stopOnError: false`, and a `dependsOn` child still skips if a prerequisite failed or was skipped.
 
 | Action | Notes |
 |--------|--------|
