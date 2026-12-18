@@ -223,6 +223,28 @@ function graphHealthSummary(data) {
   };
 }
 
+function planHealLeafSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const out = pick(data, [
+    'dry_run',
+    'healed',
+    'mode',
+    'bytes_before',
+    'bytes_after',
+    'bytes_saved',
+    'revision',
+    'leaf_revision',
+    'ingest_ready',
+    'serialized_write_blocked',
+    'error_code',
+  ]);
+  if (data.graph_limits && typeof data.graph_limits === 'object') {
+    out.ingest_ready = out.ingest_ready ?? data.graph_limits.ingest_ready;
+    out.bytes_estimate = data.graph_limits.bytes_estimate;
+  }
+  return out;
+}
+
 function hostingGitSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   return pick(data, [
@@ -292,6 +314,7 @@ const BY_ACTION = {
     };
   },
   'agents.graph_health': graphHealthSummary,
+  'agents.plan_heal_leaf': planHealLeafSummary,
   'agents.plan_cleanup_preview': planCleanupPreviewSummary,
   'hosting.git.status': hostingGitSummary,
   'hosting.journal.job_status': (data) =>

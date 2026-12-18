@@ -73,6 +73,36 @@ test('collapsed single-step execute (no steps array)', () => {
   assert.equal(c.summary.session_ready, true);
 });
 
+test('plan_heal_leaf compact keeps bytes_saved/healed', () => {
+  const raw = {
+    ok: true,
+    steps: [
+      {
+        id: 'heal',
+        action: 'agents.plan_heal_leaf',
+        status: 'success',
+        result: {
+          data: {
+            dry_run: false,
+            healed: true,
+            bytes_before: 515786,
+            bytes_after: 448517,
+            bytes_saved: 67269,
+            revision: 3045,
+            huge_nested: { spill: 'x'.repeat(4000) },
+          },
+        },
+      },
+    ],
+  };
+  const c = compactExecuteSummary(raw, { full: false });
+  const s = c.steps[0].summary;
+  assert.equal(s.healed, true);
+  assert.equal(s.bytes_saved, 67269);
+  assert.equal(s.bytes_before, 515786);
+  assert.equal(JSON.stringify(c).includes('huge_nested'), false);
+});
+
 test('collapsed plan_patch is not mistaken for work_next', () => {
   const raw = {
     ok: true,
