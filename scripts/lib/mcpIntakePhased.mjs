@@ -461,7 +461,7 @@ async function runInboxPhase(pid, httpOpts = {}) {
   let fallback;
   if (
     inboxActionNotFound(inbox) &&
-    !envFlag('AGENTSTACK_MCP_INTAKE_DISABLE_LEGACY_FALLBACK')
+    envFlag('AGENTSTACK_MCP_INTAKE_ENABLE_LEGACY_INBOX_FALLBACK')
   ) {
     phaseLog('intake: inbox_operator_intake missing — fallback handles …');
     try {

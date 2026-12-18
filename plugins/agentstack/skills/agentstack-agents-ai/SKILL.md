@@ -263,6 +263,7 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `idle` | Orchestrator graph has no tasks yet (revision 0) — valid idle; seed with agents.plan_propose or agents.plan_patch before claim/execute. |
 | `needs_seed` | Graph revision > 0 but task list is empty — propose or patch a plan; do not run plan_recovery_scan against an intentionally empty graph. |
 | `fleet_skipped` | Fleet was not loaded for this work_next call (compact/rank-only path) — not the same as no_compatible_agent; load fleet or use full work_next when matching agents to tasks. |
+| `mcp_sync_heavy_limit` | More than one heavy_llm or CPU-heavy MCP step in a single sync execute — run one heavy action per batch or set options.async=true and poll discovery.job_status. Do not stack diagnostics.report_attach, bots.bus.deliver, scheduler.list_tasks, or hosting.deploy_files. |
 - **env_uuid:** Thread the same env_uuid across plan_get, plan_propose, plan_apply_proposal, plan_process_backlog, plan_recovery_scan, and work_next on sandbox forks.
 - **handoff:** role_mismatch / specialization_mismatch after claim → work_next handoff=true node_id=… — follow recovery.next_actions, do not retry same agent. capability_mismatch is missing required_capabilities: repair_plan or ensure_agent, not handoff.
 
