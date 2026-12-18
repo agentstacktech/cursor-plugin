@@ -11,7 +11,7 @@ import { dedupeBatchStepsInBatch } from './mcpBatchStepDedupe.mjs';
 import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
 import { operatorBatchOptions } from './mcpOpPresets.mjs';
 
-/** Operator execute path: coalesce duplicate plan_get + semantic anchor (SoT for mcp-execute). */
+/** Coalesce + semantic anchor. `executeBatch` applies the same prep — do not call both before POST. */
 export function prepareOperatorExecuteBatch(batch, { projectId } = {}) {
   if (projectId && Number.isFinite(projectId) && batch && !batch.context) {
     batch.context = { project_id: projectId };

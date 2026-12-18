@@ -21,15 +21,12 @@ import {
   formatAgentstackStatusCard,
 } from '../plugins/agentstack/lib/plugin-kernel/mcpConfig.mjs';
 import { readHookStdinJson } from '../plugins/agentstack/lib/plugin-kernel/hookStdin.mjs';
-import {
-  postAgentstackExecute,
-  resolveMcpBaseUrl,
-} from '../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs';
+import { resolveMcpBaseUrl } from '../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs';
 import { compactExecuteSummary } from './lib/mcpCompactSummary.mjs';
 import { normalizeSingleExecuteEnvelope } from './lib/mcpNormalizeWire.mjs';
 import { normalizeStepParams } from './lib/mcpOpParams.mjs';
 import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
-import { prepareOperatorExecuteBatch } from './lib/mcpOpBatch.mjs';
+import { executeBatch } from './lib/mcpOperatorSession.mjs';
 import {
   HOSTING_PATCH_CAP,
   HOSTING_PUT_CAP,
@@ -49,6 +46,15 @@ const _HUB_ACTIONS_JSON = join(
   'fixtures',
   'mcp_ecosystem_hub_actions.v1.json',
 );
+const _DIAG_ACTIONS_JSON = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  '..',
+  'shared',
+  'fixtures',
+  'mcp_platform_diagnostics_actions.v1.json',
+);
 
 function loadEcosystemHubActions() {
   try {
@@ -56,6 +62,15 @@ function loadEcosystemHubActions() {
     return new Set(Array.isArray(raw.actions) ? raw.actions : []);
   } catch {
     return new Set(['bots.bus.deliver', 'bots.bus.send', 'bots.bus.whoami']);
+  }
+}
+
+function loadPlatformDiagnosticsActions() {
+  try {
+    const raw = JSON.parse(readFileSync(_DIAG_ACTIONS_JSON, 'utf8'));
+    return new Set(Array.isArray(raw.actions) ? raw.actions : []);
+  } catch {
+    return new Set(['diagnostics.report_update', 'diagnostics.report_get']);
   }
 }
 
@@ -309,6 +324,11 @@ function applyBatchTransportOptions(batch, { batchAsync, idempotencyKey, instruc
   return batch;
 }
 
+/** Sole HTTP path. `executeBatch` coalesces, anchors, and posts. */
+async function postOperatorBatch(part) {
+  return executeBatch(part, { timeoutMs: batchTimeoutMs(part) });
+}
+
 async function loadBatch({
   projectId,
   file,
@@ -458,51 +478,47 @@ async function main() {
     paramsFile,
   });
   applyBatchTransportOptions(batch, { batchAsync, idempotencyKey, instructionHash });
-  const { batch: anchored, planGetDropped, stepsDropped } =
-    prepareOperatorExecuteBatch(batch, {
-      projectId,
-    });
-  if (planGetDropped > 0) {
-    console.error(
-      `[mcp-execute] coalesced ${planGetDropped} duplicate agents.plan_get step(s)`,
-    );
+  if (projectId && Number.isFinite(projectId) && batch && !batch.context) {
+    batch.context = { project_id: projectId };
   }
-  if (stepsDropped > 0) {
-    console.error(
-      `[mcp-execute] deduped ${stepsDropped} duplicate batch step(s) (action+params)`,
-    );
-  }
-  const ctxPid = Number(anchored?.context?.project_id || projectId || 0);
+  const ctxPid = Number(batch?.context?.project_id || projectId || 0);
   const forceScope = process.argv.includes('--force-scope');
   const autoSplit = !process.argv.includes('--no-auto-split');
   const HUB_ACTIONS = loadEcosystemHubActions();
+  const DIAG_ACTIONS = loadPlatformDiagnosticsActions();
   const ECOSYSTEM_PID = 1;
 
   const splitHostingPuts = process.argv.includes('--split-hosting-puts');
 
-  if (ctxPid > 0 && Array.isArray(anchored?.steps)) {
+  if (ctxPid > 0 && Array.isArray(batch?.steps)) {
     let scopeLeak = false;
-    for (const step of anchored.steps) {
+    for (const step of batch.steps) {
       if (!step || typeof step !== 'object') continue;
-      const sp = Number(step.params?.project_id || 0);
+      const action = String(step.action || '');
+      const homePid = Number(
+        step.params?.home_project_id || step.params?.homeProjectId || 0,
+      );
+      const sp = Number(step.params?.project_id || homePid || 0);
       if (sp > 0 && sp !== ctxPid) {
         scopeLeak = true;
         const allowedHub =
-          HUB_ACTIONS.has(String(step.action || '')) && sp === ECOSYSTEM_PID && ctxPid > 1;
+          HUB_ACTIONS.has(action) && sp === ECOSYSTEM_PID && ctxPid > 1;
+        const allowedDiag = DIAG_ACTIONS.has(action);
+        if (allowedDiag || allowedHub) {
+          scopeLeak = false;
+          continue;
+        }
         if (!allowedHub) {
           const msg = `workflow_scope_leak: step.params.project_id=${sp} != context project_id=${ctxPid}`;
           if (forceScope) {
             console.warn(msg);
           } else if (autoSplit) {
-            const parts = splitHubTenantBatch(anchored, ctxPid, HUB_ACTIONS, ECOSYSTEM_PID);
+            const parts = splitHubTenantBatch(batch, ctxPid, HUB_ACTIONS, ECOSYSTEM_PID);
             if (parts) {
               console.error(`${msg} — auto-split into ${parts.length} executes (use --no-auto-split to block)`);
-              const baseUrl = resolveMcpBaseUrl(cfg);
               const merged = { data: { steps: [] } };
               for (const part of parts) {
-                const partOut = await postAgentstackExecute(baseUrl, authHeaders, part, {
-                  timeoutMs: batchTimeoutMs(part),
-                });
+                const partOut = await postOperatorBatch(part);
                 const steps = partOut?.data?.steps ?? partOut?.steps ?? [];
                 if (Array.isArray(steps)) merged.data.steps.push(...steps);
               }
@@ -532,17 +548,14 @@ async function main() {
       // hub+tenant tolerated with --force-scope
     }
   }
-  const hostingPatchParts = splitHostingPatchSteps(anchored);
+  const hostingPatchParts = splitHostingPatchSteps(batch);
   if (hostingPatchParts) {
     console.error(
-      `[mcp-execute] split-hosting-patch: ${hostingPatchParts.length} sequential executes (${anchored.steps?.length || 0} steps, cap=${HOSTING_PATCH_CAP})`,
+      `[mcp-execute] split-hosting-patch: ${hostingPatchParts.length} sequential executes (${batch.steps?.length || 0} steps, cap=${HOSTING_PATCH_CAP})`,
     );
-    const baseUrl = resolveMcpBaseUrl(cfg);
     const merged = { data: { steps: [] } };
     for (const part of hostingPatchParts) {
-      const partOut = await postAgentstackExecute(baseUrl, authHeaders, part, {
-        timeoutMs: batchTimeoutMs(part),
-      });
+      const partOut = await postOperatorBatch(part);
       const steps = partOut?.data?.steps ?? partOut?.steps ?? [];
       if (Array.isArray(steps)) merged.data.steps.push(...steps);
       const failed = steps?.some((s) => s && s.ok === false);
@@ -553,20 +566,17 @@ async function main() {
     return;
   }
 
-  const hostingParts = splitHostingPutSteps(anchored, {
+  const hostingParts = splitHostingPutSteps(batch, {
     cap: HOSTING_PUT_CAP,
     onePerExecute: splitHostingPuts,
   });
   if (hostingParts) {
     console.error(
-      `[mcp-execute] split-hosting-puts: ${hostingParts.length} sequential executes (${anchored.steps?.length || 0} steps)`,
+      `[mcp-execute] split-hosting-puts: ${hostingParts.length} sequential executes (${batch.steps?.length || 0} steps)`,
     );
-    const baseUrl = resolveMcpBaseUrl(cfg);
     const merged = { data: { steps: [] } };
     for (const part of hostingParts) {
-      const partOut = await postAgentstackExecute(baseUrl, authHeaders, part, {
-        timeoutMs: batchTimeoutMs(part),
-      });
+      const partOut = await postOperatorBatch(part);
       const steps = partOut?.data?.steps ?? partOut?.steps ?? [];
       if (Array.isArray(steps)) merged.data.steps.push(...steps);
       const failed = steps?.some((s) => s && s.ok === false);
@@ -578,16 +588,14 @@ async function main() {
   }
 
   const baseUrl = resolveMcpBaseUrl(cfg);
-  const httpTimeoutMs = batchTimeoutMs(anchored);
-  const probeAction = String(anchored?.steps?.[0]?.action || '').trim();
+  const httpTimeoutMs = batchTimeoutMs(batch);
+  const probeAction = String(batch?.steps?.[0]?.action || '').trim();
   if (process.env.AGENTSTACK_MCP_OP_VERBOSE !== '0') {
     console.error(
       `[mcp-execute] POST ${baseUrl.replace(/\/$/, '')}/mcp action=${probeAction || '(batch)'} timeoutMs=${httpTimeoutMs}`,
     );
   }
-  let out = await postAgentstackExecute(baseUrl, authHeaders, anchored, {
-    timeoutMs: httpTimeoutMs,
-  });
+  let out = await executeBatch(batch, { timeoutMs: httpTimeoutMs });
   out = normalizeSingleExecuteEnvelope(out);
   const steps = out?.data?.steps ?? out?.steps;
   if (Array.isArray(steps)) {

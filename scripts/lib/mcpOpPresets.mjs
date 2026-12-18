@@ -253,10 +253,12 @@ export function intakeIngestDryRunProbeEnabled() {
  * loads full audit without batch stash (~6–10s tail regression).
  */
 export function intakeWorkNextParams(pid) {
+  // Phase 0 is observe-only. intake_only defers agents.plan_reclaim_stale.
+  const defer = { intake_only: true };
   if (intakeSkipBacklogSummary()) {
-    return compactWorkNextParams(pid);
+    return compactWorkNextParams(pid, defer);
   }
-  return compactWorkNextParams(pid, { expand: ['orphan_backlog_top3'] });
+  return compactWorkNextParams(pid, { expand: ['orphan_backlog_top3'], ...defer });
 }
 
 export function platformIntakeTailBatch(pid = 1) {

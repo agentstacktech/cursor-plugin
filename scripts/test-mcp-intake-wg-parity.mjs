@@ -111,6 +111,7 @@ process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_SUMMARY = '1';
 try {
   const wgSkip = intakeWorkNextParams(1);
   assert.equal(wgSkip.rank_only, true);
+  assert.equal(wgSkip.intake_only, true);
   assert.deepEqual(wgSkip.expand, undefined);
 } finally {
   if (prevSkipBacklog === undefined) {

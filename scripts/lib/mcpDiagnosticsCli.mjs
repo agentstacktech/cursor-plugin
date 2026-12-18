@@ -70,12 +70,16 @@ export async function reportResolveParamsFromTail(projectId, tail) {
     throw Object.assign(new Error('report_id= required'), { code: 'EARGS' });
   }
   const summary = await resolveReportSummary(params, peeled);
-  return {
-    project_id: Number(projectId),
+  const out = {
     report_id: rid,
     status: String(params.status || 'resolved'),
     summary,
   };
+  const homeRaw = params.home_project_id ?? params.homeProjectId;
+  if (homeRaw !== undefined && String(homeRaw).trim() !== '') {
+    out.home_project_id = Number(homeRaw);
+  }
+  return out;
 }
 
 /** preflight + N report_update steps in one MCP batch (one round trip). */
@@ -200,7 +204,10 @@ export function reportResolveBatch(projectId, resolveParams, { skipPreflight = f
       {
         id: 'report-resolve',
         action: 'diagnostics.report_update',
-        params: { project_id: pid, ...resolveParams },
+        params: {
+          ...(resolveParams.home_project_id != null ? {} : { project_id: pid }),
+          ...resolveParams,
+        },
       },
     ],
     { skipPreflight },
@@ -280,13 +287,18 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
   const status = String(params.status || 'resolved');
   const capped = ids.slice(0, 50);
   const pid = Number(projectId);
+  const homeRaw = params.home_project_id ?? params.homeProjectId;
+  const homeScope =
+    homeRaw !== undefined && String(homeRaw).trim() !== ''
+      ? { home_project_id: Number(homeRaw) }
+      : { project_id: pid };
   if (capped.length === 1) {
     return [
       {
         id: 'report-resolve',
         action: 'diagnostics.report_update',
         params: {
-          project_id: pid,
+          ...homeScope,
           report_id: capped[0],
           status,
           summary,
@@ -299,7 +311,7 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
       id: 'report-resolve-many',
       action: 'diagnostics.report_update',
       params: {
-        project_id: pid,
+        ...homeScope,
         report_ids: capped,
         status,
         summary,
