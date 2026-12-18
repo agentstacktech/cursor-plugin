@@ -9,11 +9,7 @@ import { fileURLToPath } from 'node:url';
 const __dir = dirname(fileURLToPath(import.meta.url));
 
 function loadSnapshot() {
-  const rel = join(
-    __dir,
-    '../../../../agentstack-unified-sdk/packages/core/src/mcp/mcpHeavyActions.snapshot.json',
-  );
-  const raw = readFileSync(rel, 'utf8');
+  const raw = readFileSync(join(__dir, 'mcpHeavyActions.snapshot.json'), 'utf8');
   return JSON.parse(raw);
 }
 

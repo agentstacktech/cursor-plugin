@@ -13,7 +13,7 @@
 ```
 AgentStack's control plane is the Work Graph. After the project is bound, call agents.work_next (recipe mcp_work_loop_v1) before catalog search. If next_action is set, call it.
 
-The same agentstack.execute tool also publishes HTML or ZIP to a live /s/ URL, stores project files, and runs the live catalog (GET /mcp/actions) for 8DNA, auth, logic, payments, RAG, and CRM.
+The MCP server provides agentstack.execute for writes and agentstack.read for read/evaluate. Together they access the live catalog (GET /mcp/actions) for 8DNA, auth, logic, payments, RAG, and CRM, publish HTML or ZIP to a live /s/ URL, and store project files.
 
 Install with OAuth Device Code in about 30 seconds (/agentstack-init).
 
@@ -25,7 +25,7 @@ Homepage: https://agentstack.tech · Privacy: https://agentstack.tech/privacy ·
 ### If the form has a **short** description (~200 chars)
 
 ```
-Work Graph control plane: agents.work_next via one MCP tool (agentstack.execute). Also host sites and store files. OAuth install in ~30s.
+Work Graph control plane: agents.work_next via agentstack.execute; use agentstack.read for read/evaluate. Also host sites and store files. OAuth install in ~30s.
 ```
 
 ### If the form asks for a **tagline** / subtitle (≤80 chars)

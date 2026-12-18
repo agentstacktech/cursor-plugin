@@ -1,0 +1,41 @@
+{
+  "actions": [
+    "agents.orchestrate",
+    "agents.run",
+    "bots.simulate",
+    "commerce.ai.generate_products",
+    "commerce.ai.magic_fill",
+    "knowledge.playground"
+  ],
+  "prefixes": [
+    "ai_builder.generate"
+  ],
+  "cpu_heavy_actions": [
+    "a2a.fetch_card",
+    "a2a.send",
+    "admin.database.integrity_8dna",
+    "agents.graph_health",
+    "agents.plan_apply_proposal",
+    "agents.plan_execute",
+    "agents.plan_process_backlog",
+    "agents.plan_propose",
+    "agents.plan_recovery_scan",
+    "context.get",
+    "diagnostics.consistency.scan",
+    "diagnostics.report_attach",
+    "generation.diff",
+    "generation.diff_vs_prod",
+    "generation.gates",
+    "genetic.reindex",
+    "hosting.deploy_files",
+    "hosting.git.promote_branch",
+    "projects.limits.get",
+    "projects.readiness.get",
+    "rag.document_add",
+    "rag.search",
+    "script.put",
+    "script.recompile_version",
+    "showcase.arcanestack.ensure_rules",
+    "showcase.build.republish_entry"
+  ]
+}

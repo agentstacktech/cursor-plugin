@@ -3,7 +3,7 @@
 > **Interactive setup (all clients):** [agentstack.tech/mcp-docs#clients?client=cursor](https://agentstack.tech/mcp-docs#clients?client=cursor)
 
 **Endpoint:** `https://agentstack.tech/mcp`  
-**Tool:** `agentstack.execute` (Cursor may show `agentstack_execute`; underscore alias still works on `tools/call`)  
+**Tools:** `agentstack.execute` for writes; `agentstack.read` for read/evaluate (the server rejects writes on this tool). `agentstack.discover` may also be listed. Cursor may show execute as `agentstack_execute`.
 **Live catalog:** `GET https://agentstack.tech/mcp/actions`  
 **Version:** align with `plugins/agentstack/.cursor-plugin/plugin.json` (marketplace SoT).
 

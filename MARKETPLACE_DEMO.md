@@ -13,7 +13,7 @@
 1. **0–20s — Install:** Open Cursor chat → `/agentstack-init` → show Device Code browser approve → Bearer written to `~/.cursor/mcp.json`.  
 2. **20–45s — Catalog:** `/agentstack-capability-matrix` → live actions from `GET /mcp/actions`. Confirm **one** MCP server / **one** tool in Settings → MCP.  
 3. **45–75s — Host:** `/agentstack-host-site` → paste minimal HTML → show `/s/` URL.  
-4. **75–90s — Close:** Mention one MCP tool `agentstack.execute`, freemium platform, no hard-coded action counts.
+4. **75–90s — Close:** Mention `agentstack.execute` for writes and `agentstack.read` for read/evaluate, plus the freemium platform; avoid hard-coded action counts.
 
 ## Screenshots
 

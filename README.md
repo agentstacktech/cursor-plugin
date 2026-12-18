@@ -1,7 +1,7 @@
 # AgentStack Cursor Plugin
 
 > Turn every Cursor agent into an AgentStack-native engineer.  
-> **v0.5.0** (gen3) · Plugin MCP Connect + Device Code · one MCP tool
+> **v0.5.0** (gen3) · Plugin MCP Connect + Device Code · execute + read MCP tools
 
 **Maintainers:** do **not** bump `plugin.json` / `TARGET_VERSION` unless Lance explicitly orders a version bump (`повысь версию`). Features ship on the current string. Policy: `docs/plugins/PLUGIN_VERSION_POLICY.md` (monorepo; not shipped in marketplace bundle).
 
@@ -29,8 +29,8 @@ The plugin prints a short code, opens `https://agentstack.tech/activate`, and af
 |------|----------|
 | Plugin MCP | `plugin.json` `mcpServers: "./mcp.json"` — URL-only, click **Connect** (G-A174) |
 | User MCP | `~/.cursor/mcp.json` from Device Code / session-start (hooks) |
-| `tools/list` | **One** tool: `agentstack.execute` (Cursor UI may show `agentstack_execute`) |
-| `tools/call` | Accepts `agentstack.execute` **and** `agentstack_execute` |
+| `tools/list` | `agentstack.execute` for writes and `agentstack.read` for read/evaluate; `agentstack.discover` may also be listed |
+| `tools/call` | Accepts `agentstack.execute` and the Cursor alias `agentstack_execute`; use `agentstack.read` for read/evaluate |
 | Actions | Live catalog: `GET https://agentstack.tech/mcp/actions` |
 
 Plugin `mcp.json` must **not** contain `Authorization` or `${AGENTSTACK_ACCESS_TOKEN}` (G-A162 empty Bearer). Device Code still writes a Bearer into `~/.cursor/mcp.json`. User template: [`mcp.example.json`](mcp.example.json).

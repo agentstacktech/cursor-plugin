@@ -30,6 +30,9 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [lib/mcpSafeCyclePresets.mjs](lib/mcpSafeCyclePresets.mjs) | Tenant generation sequential steps |
 | [lib/mcpJobWait.mjs](lib/mcpJobWait.mjs) | `discovery.job_status` poll |
 | [lib/mcpOperatorSession.mjs](lib/mcpOperatorSession.mjs) | `executeBatch` + `executeReadBatch` |
+| [lib/mcpOpTimeout.mjs](lib/mcpOpTimeout.mjs) · [lib/mcpTransportBudgets.mjs](lib/mcpTransportBudgets.mjs) | Action-aware total deadline + heavy-action budget |
+| [lib/mcpHeavyActionsSnapshot.mjs](lib/mcpHeavyActionsSnapshot.mjs) · [lib/mcpHeavyActions.snapshot.json](lib/mcpHeavyActions.snapshot.json) | Generated SDK/8DNA heavy-action mirror (`frontend.mcp.ux.gen1`); `npm run sync:mcp-heavy-actions` |
+| [plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs](../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs) | Shared execute/read transport; safe retries, deadline abort, ambiguous write outcomes |
 | [lib/mcpBatchPlanGetCoalesce.mjs](lib/mcpBatchPlanGetCoalesce.mjs) | Adjacent anonymous exact-param `agents.plan_get` coalesce only when IDs and references are absent |
 | [lib/mcpBatchResume.mjs](lib/mcpBatchResume.mjs) | Partial batch resume |
 | [lib/mcpRepairPlan.mjs](lib/mcpRepairPlan.mjs) | repair_plan CAS |
@@ -61,6 +64,8 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [test-mcp-batch-plan-get-coalesce.mjs](test-mcp-batch-plan-get-coalesce.mjs) | Batch IDs, dependencies, conditions, references, and adjacent read fingerprints |
 | [test-mcp-intake-artifact-schema.mjs](test-mcp-intake-artifact-schema.mjs) | merged_actionable |
 | [test-mcp-compact-summary.mjs](test-mcp-compact-summary.mjs) | collapsed envelope kinds |
+| [test-mcp-execute-http.mjs](test-mcp-execute-http.mjs) | Read-safe retries, write outcome ambiguity, and total deadline |
+| [audit-operator-mcp-kernel-sync.mjs](audit-operator-mcp-kernel-sync.mjs) | Source/bundle parity and bundled operator-session import smoke |
 | [audit-stale-actions-sync.mjs](audit-stale-actions-sync.mjs) | stale-actions SoT |
 
 ## Batch `options` (execute vs read)
