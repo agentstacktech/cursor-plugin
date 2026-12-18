@@ -299,7 +299,7 @@ const BY_ACTION = {
     pick(data, ['success', 'gates', 'reason', 'recovery_hint']),
   'diagnostics.reports.backlog_summary': backlogSummary,
   'diagnostics.reports.ingest_orphans': backlogSummary,
-  'diagnostics.reports.list': (data) => {
+  'diagnostics.report_list': (data) => {
     if (!data || typeof data !== 'object') return { raw: true };
     const rows = data.reports ?? data.items;
     if (!Array.isArray(rows)) return pick(data, ['count', 'total']);
@@ -393,7 +393,7 @@ function collapsedDataSummary(data) {
   }
   if (Array.isArray(data.reports) && data.count !== undefined) {
     return {
-      kind: 'diagnostics.reports.list',
+      kind: 'diagnostics.report_list',
       count: data.count,
       top_report_ids: data.reports.slice(0, 5).map((r) => r.report_id ?? r.id),
     };

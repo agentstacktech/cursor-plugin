@@ -456,7 +456,7 @@ test('scheduler.list_tasks compact surfaces count and readiness', () => {
   assert.equal(c.steps[0].summary.readiness, 'ready');
 });
 
-test('diagnostics.reports.list compact surfaces count and top ids', () => {
+test('diagnostics.report_list compact surfaces count and top ids', () => {
   const c = compactExecuteSummary(
     {
       ok: true,

@@ -236,6 +236,29 @@ export function isCursorMirrorBearer(accessToken) {
   return isDeviceCodeMcpBearer(raw);
 }
 
+/** Mirror Connect / session JWT into ~/.cursor/mcp.json for CLI bridge parity. */
+export function applyAgentstackMirrorBearer(cfg, { accessToken, baseUrl, projectId } = {}) {
+  const raw = String(accessToken || '').trim();
+  if (!isCursorMirrorBearer(raw)) {
+    throw new Error(
+      'applyAgentstackMirrorBearer requires oauth_access_token, user_token, or Device Code PAT',
+    );
+  }
+  const root = cfg && typeof cfg === 'object' ? cfg : {};
+  root.mcpServers = root.mcpServers || {};
+  const existing = root.mcpServers.agentstack || {};
+  const prevHeaders = existing.headers && typeof existing.headers === 'object' ? existing.headers : {};
+  const headers = {
+    ...prevHeaders,
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${raw}`,
+  };
+  delete headers['X-API-Key'];
+  stampAgentstackProjectHeader(headers, resolveAgentstackProjectPin(prevHeaders, projectId));
+  root.mcpServers.agentstack = leanAgentstackServer(existing, { baseUrl, headers });
+  return root;
+}
+
 export function applyAgentstackMcpBearer(cfg, { accessToken, baseUrl, projectId } = {}) {
   if (!isDeviceCodeMcpBearer(accessToken)) {
     throw new Error(

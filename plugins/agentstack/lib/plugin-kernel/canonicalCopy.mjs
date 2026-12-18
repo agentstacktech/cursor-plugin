@@ -1,11 +1,11 @@
 /** @see repo.plugins.vscode.gen1 · repo.plugins.claude.gen1 · core.mcp.universal_client.gen1 */
 export const LIVE_CATALOG_PHRASE =
-  'live MCP action catalog via agentstack.execute and agentstack.read (see GET /mcp/actions)';
+  'live MCP action catalog via agentstack.execute (see GET /mcp/actions)';
 
 /** Claude Code plugin manifest copy (SoT — validate-plugin checks plugin.json parity). */
 export const PLUGIN_MANIFEST_CLAUDE = {
   description:
-    'Work Graph control plane: bound project starts at agents.work_next (recipe mcp_work_loop_v1); agentstack.execute handles writes and agentstack.read handles read/evaluate. The plugin ships one remote server in .mcp.json (https://agentstack.tech/mcp, type http). Sign in from /mcp. Do not add a second server with an Authorization header. Catalog search is fallback. Also hosting (/s/), storage, 8DNA, logic, payments, RAG. Live capabilities from GET /mcp/actions. OAuth Device Code via scripts/device-login.mjs.',
+    'Work Graph control plane: bound project starts at agents.work_next (recipe mcp_work_loop_v1) via one MCP tool (agentstack.execute). Catalog search is fallback. Also hosting (/s/), storage, 8DNA, logic, payments, RAG. Live capabilities from GET /mcp/actions. OAuth Device Code via scripts/device-login.mjs.',
   keywords: [
     '8dna',
     'rules-engine',
@@ -26,7 +26,7 @@ export const PLUGIN_MANIFEST_CLAUDE = {
 /** Claude marketplace entry blurb (no version — plugin.json is semver SoT). */
 export const MARKETPLACE_ENTRY_CLAUDE = {
   description:
-    'Work Graph control plane for Claude Code: agents.work_next (mcp_work_loop_v1) via agentstack.execute; agentstack.read handles read/evaluate. Catalog search is fallback. Also publish sites (/s/), 8DNA, payments, RAG.',
+    'Work Graph control plane for Claude Code: agents.work_next (mcp_work_loop_v1) via agentstack.execute. Catalog search is fallback. Also publish sites (/s/), 8DNA, payments, RAG.',
   keywords: ['mcp', '8dna', 'backend', 'hosting', 'agentstack', 'rag', 'payments'],
 };
 
