@@ -38,6 +38,10 @@ const nodeCsv = parseKeyValueRestParams(['node_ids=hl-a,hl-b']);
 assert.deepEqual(nodeCsv.node_ids, ['hl-a', 'hl-b']);
 const nodeOne = parseKeyValueRestParams(['node_ids=hl-only']);
 assert.deepEqual(nodeOne.node_ids, ['hl-only']);
+const messageCsv = parseKeyValueRestParams(['message_ids=mid-a,mid-b']);
+assert.deepEqual(messageCsv.message_ids, ['mid-a', 'mid-b']);
+const messageOne = parseKeyValueRestParams(['message_ids=mid-only']);
+assert.deepEqual(messageOne.message_ids, ['mid-only']);
 
 const adminRepair = normalizeStepParams(
   1,

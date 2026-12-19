@@ -52,6 +52,7 @@ import {
   normalizeNotifyChannel,
 } from './lib/mcpBusNotify.mjs';
 import { paramsFromTail } from './lib/mcpOpParams.mjs';
+import { runAckIntakeFromArtifact } from './lib/mcpBusAckIntake.mjs';
 import {
   shouldWarmOperatorProjectVisibility,
   warmOperatorProjectVisibility,
@@ -151,7 +152,7 @@ Commands:
   ingest-orphans      diagnostics.reports.ingest_orphans
   reconcile-projection  diagnostics.reports.reconcile_projections (target=open_manifest|… dry_run default)
   reconcile-resolved-wg  reconcile_projections target=resolved_wg_leaves (dry_run default)
-  report-plane-dod       one MCP batch: backlog + open_manifest + resolved_wg + ingest_orphans (dry_run default)
+  report-plane-dod       report hygiene (4 steps, sequential HTTP — per-step timeouts)
   report-wg-sweep        reconcile WG absent leaves dry_run → waived operator close (dry_run default; dry_run=false apply)
   run diagnostics.report_list status=open (CLI maps include_status= → status= before POST)
   hosting-status|hosting-journal  hosting git journal
@@ -161,7 +162,8 @@ Commands:
   reply|ask           bots.bus.reply / bots.bus.ask (--text / --text-file + k=v)
   notify <channel>    telegram|cursor-ops|cursor-deploy — one-shot report (--text-file)
   multi               Multiple --step action k=v ...
-  ack                 bots.bus.ack (conversation_id, message_id, handle)
+  ack                 bots.bus.ack (conversation_id, message_id|message_ids=a,b, handle)
+  ack-intake          bots.bus.ack all inbox ack_targets from intake artifact (batched message_ids)
 
 Options:
   --project-id=N      context.project_id (default 1)
@@ -878,8 +880,14 @@ async function main() {
       const { reportPlaneDodBatch } = await import('./lib/mcpDiagnosticsCli.mjs');
       const dod = paramsFromTail(projectId, tail);
       if (dod.dry_run === undefined) dod.dry_run = true;
-      batch = reportPlaneDodBatch(projectId, dod);
-      break;
+      const dodBatch = reportPlaneDodBatch(projectId, dod);
+      phaseLog('report-plane-dod: sequential HTTP (per-step budgets — avoids one stalled sync batch)');
+      const { compact: dodCompact } = await runSequentialBatch(dodBatch, {
+        full,
+        onStep: (step) => phaseLog(`report-plane-dod: ${step.id} …`),
+      });
+      emitOpResult(dodCompact);
+      return;
     }
     case 'hosting-status': {
       const hs = hostingStatusBatch(projectId, paramsFromTail(projectId, tail));
@@ -941,6 +949,45 @@ async function main() {
       }
       batch = singleActionBatch('bots.bus.ack', params, projectId, 'mcp-op ack');
       break;
+    }
+    case 'ack-intake': {
+      const ackParams = paramsFromTail(projectId, tail);
+      const dryRun = ackParams.dry_run === true || ackParams.dry_run === 'true';
+      const artifactPath =
+        String(ackParams.artifact || ackParams.artifact_path || '').trim() ||
+        undefined;
+      const out = await runAckIntakeFromArtifact(projectId, {
+        full,
+        dryRun,
+        artifactPath,
+        onStep: (step) => phaseLog(`ack-intake: ${step.action} …`),
+      });
+      if (out.dry_run) {
+        emitOpResult({
+          ok: true,
+          dry_run: true,
+          target_count: out.target_count,
+          ack_batches: out.steps?.length ?? 0,
+          steps: out.steps,
+        });
+        return;
+      }
+      if (!out.acked_batches) {
+        emitOpResult({
+          ok: true,
+          target_count: 0,
+          acked_batches: 0,
+          note: 'no ack_targets in artifact',
+        });
+        return;
+      }
+      emitOpResult(out.compact, {
+        ack_intake: {
+          target_count: out.target_count,
+          acked_batches: out.acked_batches,
+        },
+      });
+      return;
     }
     case 'reply': {
       const params = await busActionParamsFromTail(projectId, tail);

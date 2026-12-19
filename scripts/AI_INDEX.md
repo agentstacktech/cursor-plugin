@@ -18,7 +18,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | File | Use |
 |------|-----|
 | [mcp-op.mjs](mcp-op.mjs) | **Primary** — intake, WG, safe-cycle, read-bootstrap, job-wait, bus |
-| [mcp-execute.mjs](mcp-execute.mjs) | Single action; `--async`, `--idempotency-key`, `--compact`; exits 0/1 when HTTP completes. `archive_ids=` / `report_ids=` / `node_ids=` CSV coerce to string lists. Async idempotency conflict falls back to `discovery.job_status` via [lib/mcpDurableReplayFallback.mjs](lib/mcpDurableReplayFallback.mjs) |
+| [mcp-execute.mjs](mcp-execute.mjs) | Single action; `--async`, `--idempotency-key`, `--compact`; exits 0/1 when HTTP completes. `archive_ids=` / `report_ids=` / `node_ids=` / `message_ids=` CSV coerce to string lists. Async idempotency conflict → `discovery.job_status` via [lib/mcpDurableReplayFallback.mjs](lib/mcpDurableReplayFallback.mjs) (HTTP throw **or** step `idempotency_scope_conflict`); tests: [test-mcp-durable-replay-fallback.mjs](test-mcp-durable-replay-fallback.mjs) |
 | Repo [scripts/ops_kill_stale_agentstack_children.ps1](../../../scripts/ops_kill_stale_agentstack_children.ps1) | `npm run mcp:kill-stale` — orphan `mcp-execute` / pytest after Shell abort |
 | [smoke-operator-mcp.mjs](smoke-operator-mcp.mjs) | Post-deploy smoke chain |
 | [cursor_bus_intake.mjs](cursor_bus_intake.mjs) | Phase 0 artifact — phased intake |
@@ -52,6 +52,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [mcpDiagnosticsCli.mjs](lib/mcpDiagnosticsCli.mjs) | `report-resolve` · `report-resolve-many` |
 | [mcpWgRun.mjs](lib/mcpWgRun.mjs) | CAS prefetch; `agentsListItemsFromExecute` reads collapsed `agents.list` envelopes; `attachOperatorWorkNextAgentId` stamps caller `agent_id` on `work_next` so held leases continue |
 | [mcpBusCli.mjs](lib/mcpBusCli.mjs) | reply/ask `--text-file` |
+| [mcpBusAckIntake.mjs](lib/mcpBusAckIntake.mjs) | `ack-intake` — batch `bots.bus.ack` from `bus_intake_latest.json` `ack_targets` |
 | [mcpBusNotify.mjs](lib/mcpBusNotify.mjs) | `notify telegram|cursor-ops` → `bots.bus.send` / `bots.bus.reply` |
 
 ### Tests

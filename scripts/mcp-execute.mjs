@@ -202,7 +202,10 @@ function parseKeyValueRestParams(rest, { paramsIdx = -1 } = {}) {
     }
     let val = coerceCliParamValue(t.slice(eq + 1), key);
     if (
-      (key === 'report_ids' || key === 'archive_ids' || key === 'node_ids') &&
+      (key === 'report_ids' ||
+        key === 'archive_ids' ||
+        key === 'node_ids' ||
+        key === 'message_ids') &&
       typeof val === 'string'
     ) {
       val = val
@@ -624,6 +627,20 @@ async function main() {
     }
   }
   out = normalizeSingleExecuteEnvelope(out);
+  {
+    const { resolveDurableReplayAfterConflict } = await import(
+      './lib/mcpDurableReplayFallback.mjs'
+    );
+    const replay = await resolveDurableReplayAfterConflict(batch, out, executeBatch, {
+      timeoutMs: httpTimeoutMs,
+    });
+    if (replay) {
+      console.error(
+        '[mcp-execute] async idempotency conflict (envelope) — returned discovery.job_status receipt',
+      );
+      out = normalizeSingleExecuteEnvelope(replay);
+    }
+  }
   const steps = out?.data?.steps ?? out?.steps;
   if (Array.isArray(steps)) {
     for (const step of steps) {

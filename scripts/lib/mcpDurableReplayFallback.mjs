@@ -18,6 +18,45 @@ export function isDurableIdempotencyConflictMessage(message) {
   );
 }
 
+function stepLooksLikeDurableIdempotencyConflict(step) {
+  if (!step || step.ok !== false) return false;
+  const codes = [
+    step.error_code,
+    step.code,
+    step.error?.code,
+    step.data?.error_code,
+    step.data?.code,
+  ];
+  if (codes.some((c) => isDurableIdempotencyConflictMessage(c))) return true;
+  return isDurableIdempotencyConflictMessage(
+    step.message || step.error?.message || step.data?.message,
+  );
+}
+
+/** HTTP 200 batches that failed enqueue replay at step level (prod may not throw). */
+export function batchEnvelopeHasDurableIdempotencyConflict(out) {
+  if (!out) return false;
+  if (isDurableIdempotencyConflictMessage(out.error_code || out.code || out.message)) {
+    return true;
+  }
+  const steps = out?.data?.steps ?? out?.steps;
+  if (Array.isArray(steps) && steps.some(stepLooksLikeDurableIdempotencyConflict)) {
+    return true;
+  }
+  return false;
+}
+
+export async function resolveDurableReplayAfterConflict(batch, out, executeBatch, opts = {}) {
+  if (
+    !batch?.options?.async ||
+    !batch?.options?.idempotency_key ||
+    !batchEnvelopeHasDurableIdempotencyConflict(out)
+  ) {
+    return null;
+  }
+  return tryDurableReplayViaJobStatus(batch, executeBatch, opts);
+}
+
 /**
  * @param {object} batch
  * @param {(part: object, opts?: object) => Promise<object>} executeBatch
