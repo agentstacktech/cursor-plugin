@@ -226,8 +226,17 @@ export async function ensureClaimAgentId(projectId, params, label) {
     }
   }
   if (!agentId) {
+    const envDefault = String(process.env.AGENTSTACK_OPERATOR_CLAIM_AGENT_ID || '').trim();
+    if (envDefault) {
+      agentId = envDefault;
+      phaseLog(`${label}: agent_id=${agentId} (AGENTSTACK_OPERATOR_CLAIM_AGENT_ID)`);
+    }
+  }
+  if (!agentId) {
     const err = new Error('claim_agent_unavailable');
     err.code = 'EAGENT';
+    err.message =
+      'Could not resolve fleet agent_id — pass agent_id= or set AGENTSTACK_OPERATOR_CLAIM_AGENT_ID';
     throw err;
   }
   params.agent_id = agentId;
