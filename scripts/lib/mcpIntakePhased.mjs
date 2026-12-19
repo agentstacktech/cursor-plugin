@@ -110,7 +110,28 @@ export function synthesizeStepsFromWireEnvelope(response) {
     return null;
   }
   const completed = response.completion?.completed;
-  if (!Array.isArray(completed) || completed.length === 0) return null;
+  if (!Array.isArray(completed) || completed.length === 0) {
+    const stampedAction = String(response._operator_step_action || '').trim();
+    if (!stampedAction) return null;
+    const statusFailed =
+      response.ok === false ||
+      response.success === false ||
+      String(response.status || '').toLowerCase() === 'error';
+    return [
+      {
+        id: response._operator_step_id || stampedAction,
+        action: stampedAction,
+        status: statusFailed ? 'error' : 'success',
+        result:
+          response.data !== undefined && response.data !== null
+            ? { data: response.data }
+            : undefined,
+        error_code: response.failed_step_error_code || response.error_code,
+        error_message:
+          response.error_message || response.error || response.message,
+      },
+    ];
+  }
   const pendingActions = pendingActionsFromCompletionReceipt(response);
 
   if (completed.length > 1 || pendingActions.length > 0) {

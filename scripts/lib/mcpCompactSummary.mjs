@@ -199,6 +199,18 @@ function workNextSummary(data) {
       packet.operator_claim_requires_full_hydrate === true
         ? false
         : undefined),
+    action_readiness: (() => {
+      const ar =
+        data.action_readiness ??
+        packet.action_readiness ??
+        (nextWork && typeof nextWork === 'object' ? nextWork.action_readiness : undefined);
+      if (!ar || typeof ar !== 'object') return undefined;
+      return {
+        can_claim: ar.can_claim,
+        can_execute: ar.can_execute,
+        blocked_reason: ar.blocked_reason,
+      };
+    })(),
     fleet_loaded: (data.hydrate_contract ?? packet.hydrate_contract)?.fleet_loaded,
     eligibility_hint:
       data.diagnostics?.eligibility_honesty?.hint ??
@@ -542,7 +554,19 @@ const BY_ACTION = {
     ]);
     const tasks = data?.task_list?.tasks;
     if (Array.isArray(tasks) && tasks.length > 0) {
-      out.cards = tasks.slice(0, 8).map((task) =>
+      const flat = [];
+      const walk = (rows) => {
+        if (!Array.isArray(rows)) return;
+        for (const task of rows) {
+          if (!task || typeof task !== 'object') continue;
+          flat.push(task);
+          if (flat.length >= 32) return;
+          walk(task.children);
+          if (flat.length >= 32) return;
+        }
+      };
+      walk(tasks);
+      out.cards = flat.slice(0, 32).map((task) =>
         pick(task, [
           'id',
           'status',

@@ -307,6 +307,29 @@ test('intakeStepErrorEnvelope maps pool shed vs timeout', () => {
   assert.equal(to.failed_step_error_code, 'client_timeout');
 });
 
+test('mergeExecuteViews keeps collapsed sequential steps without completion receipt', () => {
+  const merged = mergeExecuteViews([
+    {
+      ok: true,
+      collapsed: true,
+      _operator_step_id: 'backlog',
+      _operator_step_action: 'diagnostics.reports.backlog_summary',
+      data: { open_count: 0, orphan_count: 0 },
+    },
+    {
+      ok: true,
+      collapsed: true,
+      _operator_step_id: 'resolved_wg',
+      _operator_step_action: 'diagnostics.reports.reconcile_projections',
+      data: { count: 0, dry_run: true },
+    },
+  ]);
+  assert.equal(merged.ok, true);
+  assert.equal(merged.steps.length, 2);
+  assert.equal(merged.steps[0].id, 'backlog');
+  assert.equal(merged.steps[1].action, 'diagnostics.reports.reconcile_projections');
+});
+
 test('mergeExecuteViews marks partial when any step errors', () => {
   const merged = mergeExecuteViews([
     { ok: true, steps: [{ id: 'plan', status: 'success' }] },

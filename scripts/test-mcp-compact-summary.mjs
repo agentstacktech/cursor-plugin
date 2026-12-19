@@ -965,6 +965,42 @@ test('scoped plan_get compact keeps card claim and body honesty', () => {
   assert.equal(c.summary.cards[0].prompt, undefined);
 });
 
+test('unscoped plan_get compact flattens nested cards past the first roots', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        revision: 22,
+        home: 'project',
+        scope: 'project',
+        task_list: {
+          tasks: [
+            {
+              id: 'arch-mcp-platform',
+              status: 'pending',
+              title: 'MCP',
+              claimable: false,
+              children: [
+                {
+                  id: 'arch-react-scaffold',
+                  status: 'ready',
+                  title: 'React',
+                  claimable: false,
+                  defer_reason: 'deferred_w7_router_diet',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.cards.length, 2);
+  assert.equal(c.summary.cards[1].id, 'arch-react-scaffold');
+  assert.equal(c.summary.cards[1].defer_reason, 'deferred_w7_router_diet');
+});
+
 test('discovery.job_status compact keeps job receipt, not inner ping steps', () => {
   const c = compactExecuteSummary(
     {

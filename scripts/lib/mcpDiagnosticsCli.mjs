@@ -183,8 +183,8 @@ export function reportPlaneDodBatch(projectId, rawParams = {}) {
           target: 'resolved_wg_leaves',
           dry_run: dryRun,
           limit,
-          // Default reconcile scan_limit=50 misses resolved rows when index is deep.
-          scan_limit: Math.max(200, limit * 4),
+          // Server default 50; dry_run hygiene does not need a 200-row resolved scan.
+          scan_limit: Math.max(50, limit * 2),
         },
       },
       {
