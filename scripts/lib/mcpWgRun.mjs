@@ -20,6 +20,18 @@ import {
   planOperatorCloseParamsFromTail,
 } from './mcpWorkGraphCli.mjs';
 
+function agentsListItemsFromStep(step) {
+  const data = stepResultData(step);
+  if (Array.isArray(data?.items)) return data.items;
+  if (Array.isArray(data?.agents)) return data.agents;
+  const raw = step?.result?.data;
+  if (raw && typeof raw === 'object') {
+    if (Array.isArray(raw.items)) return raw.items;
+    if (Array.isArray(raw.agents)) return raw.agents;
+  }
+  return [];
+}
+
 function defaultClaimAgentIdFromList(data) {
   const items = data?.items ?? data?.agents;
   if (!Array.isArray(items) || !items.length) return undefined;
@@ -50,7 +62,10 @@ async function prefetchClaimAgentIdFromList(projectId) {
   );
   for (const step of responseSteps(raw)) {
     if (step?.action !== 'agents.list' || step?.status !== 'success') continue;
-    const id = defaultClaimAgentIdFromList(stepResultData(step));
+    const items = agentsListItemsFromStep(step);
+    const id = defaultClaimAgentIdFromList(
+      items.length ? { items } : stepResultData(step),
+    );
     if (id) return id;
   }
   return undefined;
