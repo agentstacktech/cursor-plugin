@@ -198,29 +198,33 @@ function intakeRecentArtifactReportsClear() {
   }
 }
 
+function countsByStatusPressure(counts, extra = {}) {
+  if (!counts || typeof counts !== 'object') counts = {};
+  const blocked = Number(counts.blocked || 0);
+  const pending = Number(counts.pending || 0);
+  const ready = Number(counts.ready || 0);
+  const inProgress = Number(counts.in_progress || 0);
+  const wip = Number(extra.wip || 0);
+  return blocked > 0 || pending > 0 || ready > 0 || wip > 0 || inProgress > 0;
+}
+
 /** When WG has blocked/wip/in_progress pressure, keep work_next on intake tail even if reports are clear. */
-function readArtifactPlanWorkGraphPressure(raw) {
+export function readArtifactPlanWorkGraphPressure(raw) {
   try {
     const steps = raw?.execute?.steps ?? raw?.steps ?? [];
     for (const s of steps) {
-      const summary = s?.result?.data?.summary ?? s?.summary;
-      if (!summary || summary.kind !== 'agents.plan_get') continue;
-      const counts = summary.summary?.counts_by_status ?? summary.counts_by_status ?? {};
-      const blocked = Number(counts.blocked || 0);
-      const pending = Number(counts.pending || 0);
-      const ready = Number(counts.ready || 0);
-      const wip = Number(summary.summary?.wip ?? summary.wip ?? 0);
-      const inProgress = Number(counts.in_progress || 0);
-      if (blocked > 0 || pending > 0 || ready > 0 || wip > 0 || inProgress > 0) return true;
+      const summary = s?.result?.data?.summary ?? s?.summary ?? s?.result?.data ?? {};
+      const counts =
+        summary.summary?.counts_by_status ??
+        summary.counts_by_status ??
+        s?.result?.data?.counts_by_status ??
+        {};
+      if (countsByStatusPressure(counts, { wip: summary.summary?.wip ?? summary.wip })) {
+        return true;
+      }
     }
-    const plan = raw?.plan_summary?.counts_by_status;
-    if (plan) {
-      const blocked = Number(plan.blocked || 0);
-      const pending = Number(plan.pending || 0);
-      const ready = Number(plan.ready || 0);
-      const inProgress = Number(plan.in_progress || 0);
-      if (blocked > 0 || pending > 0 || ready > 0 || inProgress > 0) return true;
-    }
+    const plan = raw?.plan_summary?.counts_by_status ?? raw?.counts_by_status;
+    if (countsByStatusPressure(plan)) return true;
   } catch {
     /* ignore */
   }

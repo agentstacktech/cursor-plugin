@@ -334,10 +334,20 @@ export function buildIntakeArtifactFields(view, projectId) {
   const wgStep = steps.find((s) => s?.action === 'agents.work_next');
   const wgData = wgStep ? stepResultData(wgStep) : null;
   const claimRequiresFullHydrate = wgData?.operator_claim_requires_full_hydrate === true;
+  const planData = planStep ? stepResultData(planStep) : null;
+  const planPayload = planData?.data ?? planData;
+  const countsByStatus =
+    planPayload?.counts_by_status ??
+    planPayload?.summary?.counts_by_status ??
+    planData?.counts_by_status ??
+    null;
   const graphLimits =
     wgData?.graph_limits ??
     wgData?.data?.graph_limits ??
+    wgData?.plan_graph?.graph_limits ??
     wgStep?.graph_limits ??
+    planPayload?.graph_limits ??
+    planPayload?.plan_graph?.graph_limits ??
     null;
   const ingestReady =
     graphLimits?.ingest_ready ??
@@ -406,6 +416,9 @@ export function buildIntakeArtifactFields(view, projectId) {
     plan_revision: wgRev.plan_revision ?? planRev.plan_revision,
     graph_revision: wgRev.graph_revision ?? planRev.graph_revision,
     plan_revision_at_intake: planRevisionAtIntake,
+    ...(countsByStatus && typeof countsByStatus === 'object'
+      ? { counts_by_status: countsByStatus, plan_summary: { counts_by_status: countsByStatus } }
+      : {}),
     intake_tail_backlog_skipped: tailSkipsBacklog,
     intake_tail_wg_skipped: wgSkipped,
     ...(tailSkipsBacklog

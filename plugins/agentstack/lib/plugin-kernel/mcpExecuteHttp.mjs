@@ -3,7 +3,11 @@
  * Bridge when Cursor plugin MCP (plugin-agentstack-*) is unsigned but Device Code wrote user-agentstack.
  */
 
-import { MCP_EXECUTE_TOOL_ALIAS, toolsCallErrorDetail } from './mcpSurfaceProbe.mjs';
+import {
+  MCP_EXECUTE_TOOL_ALIAS,
+  MCP_READ_TOOL_CANONICAL,
+  toolsCallErrorDetail,
+} from './mcpSurfaceProbe.mjs';
 import {
   isRetryableMcpHttpStatus,
   retryDelayMs,
@@ -16,7 +20,7 @@ import {
  * @param {object} payload agentstack.execute body (steps, context, options)
  * @returns {Promise<object>} parsed execute result (structuredContent or JSON text)
  */
-export async function postAgentstackExecute(baseUrl, authHeaders, payload) {
+async function postAgentstackToolsCall(baseUrl, authHeaders, toolName, payload) {
   const root = String(baseUrl || 'https://agentstack.tech').replace(/\/$/, '');
   const maxAttempts = 4;
   let res;
@@ -27,7 +31,7 @@ export async function postAgentstackExecute(baseUrl, authHeaders, payload) {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'tools/call',
-        params: { name: MCP_EXECUTE_TOOL_ALIAS, arguments: payload },
+        params: { name: toolName, arguments: payload },
         id: 2,
       }),
     });
@@ -59,6 +63,18 @@ export async function postAgentstackExecute(baseUrl, authHeaders, payload) {
     }
   }
   return body?.result ?? {};
+}
+
+/** @param {object} [opts] @param {number} [opts.timeoutMs] unused; kept for API parity with executeReadBatch */
+export async function postAgentstackExecute(baseUrl, authHeaders, payload, opts = {}) {
+  void opts;
+  return postAgentstackToolsCall(baseUrl, authHeaders, MCP_EXECUTE_TOOL_ALIAS, payload);
+}
+
+/** Read/evaluate channel — same wire shape as execute; server rejects writes. */
+export async function postAgentstackRead(baseUrl, authHeaders, payload, opts = {}) {
+  void opts;
+  return postAgentstackToolsCall(baseUrl, authHeaders, MCP_READ_TOOL_CANONICAL, payload);
 }
 
 /**

@@ -74,11 +74,11 @@ function inboxSummary(data) {
     return {
       poll_status: data.poll_status,
       unacked_complete: data.unacked_inbound_count_complete,
-      total_unacked: data.total_unacked_inbound,
+      total_unacked: data.unacked_inbound_total ?? data.total_unacked_inbound,
       by_handle: Array.isArray(data.by_handle)
         ? data.by_handle.map((h) => ({
             handle: h.handle,
-            unacked: h.unacked_count,
+            unacked: h.unacked_inbound ?? h.unacked_count,
             ok: h.ok,
           }))
         : undefined,
@@ -88,7 +88,7 @@ function inboxSummary(data) {
     return {
       by_handle: data.by_handle.map((h) => ({
         handle: h.handle,
-        unacked: h.unacked_count,
+        unacked: h.unacked_inbound ?? h.unacked_count,
         ok: h.ok,
       })),
     };
@@ -168,6 +168,36 @@ function workNextSummary(data) {
   };
 }
 
+function planArchiveBranchSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  return pick(data, [
+    'root_id',
+    'eligible',
+    'archive_count',
+    'blocked_node_count',
+    'live_child_count',
+    'bytes_saved_estimate',
+    'dry_run',
+    'revision',
+    'home',
+  ]);
+}
+
+function planCleanupApplySummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const preview = data.cleanup_preview && typeof data.cleanup_preview === 'object'
+    ? planCleanupPreviewSummary(data)
+    : {};
+  return {
+    dry_run: data.dry_run,
+    archive_count: Array.isArray(data.archive_ids) ? data.archive_ids.length : undefined,
+    revision: data.revision,
+    bytes_saved_estimate: data.bytes_saved_estimate,
+    reason: data.reason,
+    ...preview,
+  };
+}
+
 function planCleanupPreviewSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   const cp = data.cleanup_preview;
@@ -175,8 +205,9 @@ function planCleanupPreviewSummary(data) {
     return pick(data, ['home', 'project_id']);
   }
   return {
-    archivable_leaf_total_count: cp.archivable_leaf_total_count,
-    archivable_branch_count: cp.archivable_branch_count,
+    archivable_leaf_total_count: cp.archivable_leaf_total_count ?? cp.archivable_leaf_count,
+    archivable_branch_count:
+      cp.archivable_branch_count ?? cp.eligible_branch_total_count ?? cp.eligible_branch_count,
     bytes_estimate: cp.bytes_estimate,
     byte_pressure: cp.byte_pressure,
     ingest_ready: cp.ingest_ready,
@@ -210,16 +241,67 @@ function backlogSummary(data) {
 function graphHealthSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   const cleanup = data.cleanup_preview ?? data.graph_health?.cleanup_preview;
-  const limits = data.graph_limits ?? data.plan_graph?.limits ?? data.graph_health?.graph_limits;
+  const limits =
+    data.graph_limits ??
+    data.plan_graph?.graph_limits ??
+    data.plan_graph?.limits ??
+    data.graph_health?.graph_limits;
+  const gh = data.graph_health && typeof data.graph_health === 'object' ? data.graph_health : {};
   return {
     health_ok: data.health_ok,
     finding_count: data.finding_count,
+    revision: data.revision ?? gh.revision,
     ingest_ready: limits?.ingest_ready,
-    bytes_estimate: limits?.bytes_estimate ?? cleanup?.bytes_estimate,
+    bytes_estimate: limits?.bytes_estimate ?? cleanup?.bytes_estimate ?? gh.bytes_estimate,
     byte_pressure: limits?.byte_pressure ?? cleanup?.byte_pressure,
     spill_incomplete: limits?.spill_incomplete,
+    node_count: limits?.node_count ?? gh.node_count,
+    open_count: limits?.open_count ?? gh.open_count,
+    bytes_contour_missing: limits?.bytes_contour_missing ?? gh.graph_limits?.bytes_contour_missing,
+    reason_code: gh.reason_code,
     archivable_leaf_total_count: cleanup?.archivable_leaf_total_count,
     recommended_follow_up: data.recommended_follow_up,
+  };
+}
+
+function planRecoveryScanSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+  const engine = data.recovery_engine && typeof data.recovery_engine === 'object'
+    ? data.recovery_engine
+    : {};
+  return {
+    candidate_count: engine.candidate_count ?? candidates.length,
+    stale_claim_count: engine.stale_claim_count ?? (Array.isArray(data.stale_claims) ? data.stale_claims.length : 0),
+    wip_without_lease_count:
+      engine.wip_without_lease_count ??
+      (Array.isArray(data.wip_without_lease) ? data.wip_without_lease.length : 0),
+    candidate_ids: candidates.slice(0, 5).map((r) => r?.node_id).filter(Boolean),
+    next_action: data.next_action?.action ?? data.next_actions?.[0]?.action,
+    next_node_id: data.next_action?.params?.node_id ?? data.next_actions?.[0]?.params?.node_id,
+    timings_ms: data.timings_ms,
+  };
+}
+
+function dataAccessCheckFieldSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  return pick(data, ['allowed', 'reason', 'field_path', 'permission', 'user_role', 'policy_source']);
+}
+
+function hostingQuotaBreakdownSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const artifact = data.artifact && typeof data.artifact === 'object' ? data.artifact : {};
+  return {
+    success: data.success,
+    cache_hit: data.cache_hit,
+    source: data.source,
+    used_gate: artifact.used_gate,
+    used_live: artifact.used_live,
+    limit: artifact.limit,
+    pointer_issue_count: Array.isArray(data.release_pointer_issues)
+      ? data.release_pointer_issues.length
+      : 0,
+    breakdown_timings_ms: data.breakdown_timings_ms,
   };
 }
 
@@ -259,6 +341,53 @@ function hostingGitSummary(data) {
 }
 
 const BY_ACTION = {
+  'system.ping': (data) =>
+    pick(data, [
+      'pong',
+      'status',
+      'mcp_async_worker_available',
+      'mcp_async_worker_on_this_process',
+      'mcp_async_dequeue_healthy',
+      'recovery_count_1h',
+      'postgres_recovery_generation',
+      'last_recovery_trigger',
+    ]),
+  'system.ready': (data) => {
+    const checks = data?.checks && typeof data.checks === 'object' ? data.checks : {};
+    return {
+      ready: data?.ready,
+      draining: data?.draining,
+      admission_open: data?.admission_open,
+      git_sha: data?.git_sha,
+      database: checks.database,
+      mcp_hot_catalog_ready: checks.mcp_hot_catalog_ready,
+      event_loop_lag_ms: data?.event_loop_lag_ms ?? checks.event_loop_lag_ms,
+      event_loop_lag: checks.event_loop_lag,
+      postgres_circuit_open: data?.postgres_circuit_open,
+      recovery_count_1h: data?.recovery_count_1h,
+      last_recovery_trigger: data?.last_recovery_trigger,
+      traffic_ready: data?.traffic_ready,
+    };
+  },
+  'wallets.balance': (data) => {
+    const balances = Array.isArray(data?.balances) ? data.balances : [];
+    return {
+      balance_count: balances.length,
+      balances: balances.slice(0, 5).map((row) =>
+        pick(row && typeof row === 'object' ? row : {}, ['asset_id', 'amount', 'currency']),
+      ),
+    };
+  },
+  'payments.get_balance': (data) =>
+    pick(data, [
+      'balance',
+      'available',
+      'currency',
+      'effective_project_id',
+      'scope_source',
+      'jwt_project_aligned',
+      'success',
+    ]),
   'bots.bus.inbox_operator_intake': inboxSummary,
   'bots.bus.inbox': (data) => inboxSummary(data),
   'bots.bus.reply': (data) =>
@@ -268,6 +397,52 @@ const BY_ACTION = {
   'bots.bus.send': (data) =>
     pick(data, ['message_id', 'job_id', 'conversation_id', 'dry_run']),
   'agents.work_next': workNextSummary,
+  'hosting.demo.status': (data) =>
+    pick(data, [
+      'enabled',
+      'state',
+      'pool_depth',
+      'target_depth',
+      'heartbeat',
+      'degraded_reason',
+      'sandbox_project_id',
+    ]),
+  'rag.health': (data) =>
+    pick(data, [
+      'success',
+      'health_status',
+      'persistence_mode',
+      'collections_count',
+      'collections_ready',
+      'total_chunks',
+      'total_chunks_status',
+      'integrity_check_status',
+    ]),
+  'script.profile': (data) =>
+    pick(data, ['script_id', 'calls', 'errors', 'fuel', 'exists']),
+  'script.list': (data) => ({
+    count: data.count ?? (Array.isArray(data.items) ? data.items.length : 0),
+    ids: Array.isArray(data.items)
+      ? data.items.slice(0, 5).map((r) => r?.script_id ?? r?.id).filter(Boolean)
+      : [],
+  }),
+  'discovery.search': (data) => ({
+    query: data.query,
+    total_matched: data.total_matched,
+    top: Array.isArray(data.actions)
+      ? data.actions.slice(0, 5).map((r) => r?.name ?? r?.action ?? r?.id).filter(Boolean)
+      : [],
+    ranking_mode: data.ranking_mode,
+  }),
+  'commerce.storefront.health': (data) =>
+    pick(data, [
+      'ready',
+      'index_version',
+      'row_count',
+      'ecs_has_data',
+      'ecs_global_count',
+      'read_model',
+    ]),
   'agents.plan_get': (data) =>
     pick(data, [
       'revision',
@@ -316,6 +491,30 @@ const BY_ACTION = {
   'agents.graph_health': graphHealthSummary,
   'agents.plan_heal_leaf': planHealLeafSummary,
   'agents.plan_cleanup_preview': planCleanupPreviewSummary,
+  'agents.plan_cleanup_apply': planCleanupApplySummary,
+  'agents.plan_archive_branch': planArchiveBranchSummary,
+  'agents.plan_recovery_scan': planRecoveryScanSummary,
+  'data_access.check_field': dataAccessCheckFieldSummary,
+  'hosting.quota.breakdown': hostingQuotaBreakdownSummary,
+  'agents.plan_prune_orphan_graph_storage': (data) =>
+    pick(data, [
+      'dry_run',
+      'orphan_count',
+      'would_delete',
+      'live_file_id_count',
+      'deleted_file_ids',
+    ]),
+  'agents.plan_storage_registry_compact': (data) =>
+    pick(data, [
+      'dry_run',
+      'ok',
+      'bytes_before',
+      'bytes_after',
+      'bytes_saved',
+      'cards_reslimmed',
+      'committed',
+      'changed',
+    ]),
   'hosting.git.status': hostingGitSummary,
   'hosting.journal.job_status': (data) =>
     pick(data, ['job_id', 'status', 'target', 'built_from_sha', 'error']),
@@ -382,14 +581,122 @@ function collapsedDataSummary(data) {
   if (isPlanGetCollapsed(data)) {
     return { kind: 'agents.plan_get', ...planGetCollapsedSummary(data) };
   }
-  if (data.state !== undefined || data.packet) {
+  if (data.collections_count !== undefined && data.persistence_mode !== undefined) {
+    return { kind: 'rag.health', ...BY_ACTION['rag.health'](data) };
+  }
+  if (data.row_count !== undefined && data.read_model !== undefined) {
+    return { kind: 'commerce.storefront.health', ...BY_ACTION['commerce.storefront.health'](data) };
+  }
+  if (Array.isArray(data.items) && data.visibility_plane !== undefined) {
+    return { kind: 'script.list', ...BY_ACTION['script.list'](data) };
+  }
+  if (data.script_id !== undefined && data.hot_lines !== undefined) {
+    return { kind: 'script.profile', ...BY_ACTION['script.profile'](data) };
+  }
+  if (Array.isArray(data.actions) && data.total_matched !== undefined) {
+    return { kind: 'discovery.search', ...BY_ACTION['discovery.search'](data) };
+  }
+  if (data.pool_depth !== undefined && data.target_depth !== undefined) {
+    return {
+      kind: 'hosting.demo.status',
+      ...pick(data, [
+        'enabled',
+        'state',
+        'pool_depth',
+        'target_depth',
+        'heartbeat',
+        'degraded_reason',
+        'sandbox_project_id',
+      ]),
+    };
+  }
+  if (
+    data.packet ||
+    data.hydrate_contract !== undefined ||
+    data.claim_allowed !== undefined ||
+    data.termination_kind !== undefined ||
+    ['actionable', 'blocked', 'waiting', 'idle'].includes(String(data.state || ''))
+  ) {
     return { kind: 'agents.work_next', ...workNextSummary(data) };
+  }
+  if (
+    data.live_file_id_count !== undefined ||
+    Array.isArray(data.orphan_candidates) ||
+    data.would_delete !== undefined
+  ) {
+    return {
+      kind: 'agents.plan_prune_orphan_graph_storage',
+      ...pick(data, [
+        'dry_run',
+        'orphan_count',
+        'would_delete',
+        'live_file_id_count',
+        'deleted_file_ids',
+      ]),
+    };
+  }
+  if (data.bytes_before !== undefined && data.cards_reslimmed !== undefined) {
+    return {
+      kind: 'agents.plan_storage_registry_compact',
+      ...pick(data, [
+        'dry_run',
+        'ok',
+        'bytes_before',
+        'bytes_after',
+        'bytes_saved',
+        'cards_reslimmed',
+        'committed',
+        'changed',
+      ]),
+    };
   }
   if (data.orphan_count !== undefined) {
     return { kind: 'diagnostics.backlog', ...backlogSummary(data) };
   }
-  if (data.graph_health !== undefined || data.scan_profile === 'graph_health') {
+  if (data.pong !== undefined) {
+    return { kind: 'system.ping', ...BY_ACTION['system.ping'](data) };
+  }
+  if (data.ready !== undefined && data.checks && typeof data.checks === 'object') {
+    return { kind: 'system.ready', ...BY_ACTION['system.ready'](data) };
+  }
+  if (Array.isArray(data.balances)) {
+    return { kind: 'wallets.balance', ...BY_ACTION['wallets.balance'](data) };
+  }
+  if (data.balance !== undefined && data.wallet_id !== undefined) {
+    return { kind: 'payments.get_balance', ...BY_ACTION['payments.get_balance'](data) };
+  }
+  if (typeof data.poll_status === 'string' && Array.isArray(data.by_handle)) {
+    return { kind: 'bots.bus.inbox_operator_intake', ...inboxSummary(data) };
+  }
+  if (
+    data.graph_health !== undefined ||
+    data.scan_profile === 'graph_health' ||
+    data.scan_profile === 'graph_health_lite' ||
+    data.scan_profile === 'graph_health_meta' ||
+    (data.plan_graph && typeof data.plan_graph === 'object' && data.plan_graph.graph_limits)
+  ) {
     return { kind: 'agents.graph_health', ...graphHealthSummary(data) };
+  }
+  if (data.cleanup_preview && typeof data.cleanup_preview === 'object') {
+    if (data.dry_run === false || Array.isArray(data.archive_ids)) {
+      return { kind: 'agents.plan_cleanup_apply', ...planCleanupApplySummary(data) };
+    }
+    return { kind: 'agents.plan_cleanup_preview', ...planCleanupPreviewSummary(data) };
+  }
+  if (data.root_id !== undefined && data.eligible !== undefined) {
+    return { kind: 'agents.plan_archive_branch', ...planArchiveBranchSummary(data) };
+  }
+  if (Array.isArray(data.candidates) && data.recovery_engine !== undefined) {
+    return { kind: 'agents.plan_recovery_scan', ...planRecoveryScanSummary(data) };
+  }
+  if (data.allowed !== undefined && data.field_path !== undefined) {
+    return { kind: 'data_access.check_field', ...dataAccessCheckFieldSummary(data) };
+  }
+  if (data.breakdown_timings_ms !== undefined || data.release_pointer_issues !== undefined) {
+    return { kind: 'hosting.quota.breakdown', ...hostingQuotaBreakdownSummary(data) };
+  }
+  if (data.healed !== undefined && data.bytes_saved !== undefined) {
+    return { kind: 'agents.plan_heal_leaf', ...planHealLeafSummary(data) };
   }
   if (Array.isArray(data.reports) && data.count !== undefined) {
     return {

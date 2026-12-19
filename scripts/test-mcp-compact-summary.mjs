@@ -32,6 +32,64 @@ test('compactExecuteSummary shrinks work_next step', () => {
   assert.equal(JSON.stringify(c).length < JSON.stringify(raw).length, true);
 });
 
+test('system.ping compact summary keeps dequeue and recovery fields', () => {
+  const raw = {
+    ok: true,
+    data: {
+      pong: true,
+      status: 'ok',
+      mcp_async_worker_available: true,
+      mcp_async_worker_on_this_process: false,
+      mcp_async_dequeue_healthy: null,
+      recovery_count_1h: 4,
+      postgres_recovery_generation: 8,
+      last_recovery_trigger: 'connection_closed',
+      resilience: { huge: true },
+    },
+  };
+  const c = compactExecuteSummary(raw, { full: false });
+  assert.equal(c.summary.pong, true);
+  assert.equal(c.summary.mcp_async_dequeue_healthy, null);
+  assert.equal(c.summary.recovery_count_1h, 4);
+  assert.equal(c.summary.resilience, undefined);
+});
+
+test('inbox compact summary keeps unacked totals', () => {
+  const raw = {
+    ok: true,
+    data: {
+      poll_status: 'complete',
+      unacked_inbound_count_complete: true,
+      unacked_inbound_total: 18,
+      by_handle: [
+        { handle: 'cursor-ops', ok: true, unacked_inbound: 8 },
+        { handle: 'cursor-deploy', ok: true, unacked_inbound: 10 },
+      ],
+    },
+  };
+  const c = compactExecuteSummary(raw, { full: false });
+  assert.equal(c.summary.total_unacked, 18);
+  assert.equal(c.summary.by_handle[0].unacked, 8);
+  assert.equal(c.summary.by_handle[1].unacked, 10);
+
+  const batched = compactExecuteSummary(
+    {
+      ok: true,
+      steps: [
+        {
+          id: 'inbox',
+          action: 'bots.bus.inbox_operator_intake',
+          status: 'success',
+          result: { data: raw.data },
+        },
+      ],
+    },
+    { full: false },
+  );
+  assert.equal(batched.steps[0].summary.total_unacked, 18);
+  assert.equal(batched.steps[0].summary.by_handle[0].unacked, 8);
+});
+
 test('full mode returns raw envelope', () => {
   const raw = { ok: true, steps: [] };
   assert.deepEqual(compactExecuteSummary(raw, { full: true }), raw);
@@ -71,6 +129,28 @@ test('collapsed single-step execute (no steps array)', () => {
   assert.equal(c.ok, true);
   assert.equal(c.collapsed, true);
   assert.equal(c.summary.session_ready, true);
+});
+
+test('collapsed plan_heal_leaf compact keeps bytes_saved/healed', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        dry_run: true,
+        healed: true,
+        mode: 'migrate_archive_pages',
+        bytes_before: 510045,
+        bytes_after: 461564,
+        bytes_saved: 48481,
+        serialized_write_blocked: false,
+        ingest_ready: true,
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.plan_heal_leaf');
+  assert.equal(c.summary.bytes_saved, 48481);
+  assert.equal(c.summary.healed, true);
 });
 
 test('plan_heal_leaf compact keeps bytes_saved/healed', () => {
@@ -152,6 +232,133 @@ test('graph_health compact surfaces ingest and byte pressure', () => {
   assert.equal(c.summary.ingest_ready, false);
   assert.equal(c.summary.bytes_estimate, 478038);
   assert.equal(c.summary.archivable_leaf_total_count, 59);
+});
+
+test('graph_health compact reads plan_graph.graph_limits', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        health_ok: false,
+        finding_count: 1,
+        plan_graph: {
+          revision: 12,
+          graph_limits: {
+            bytes_estimate: 510000,
+            node_count: 40,
+            open_count: 7,
+            bytes_contour_missing: false,
+          },
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.bytes_estimate, 510000);
+  assert.equal(c.summary.node_count, 40);
+  assert.equal(c.summary.open_count, 7);
+});
+
+test('graph_health compact surfaces lite false-green markers', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        health_ok: true,
+        finding_count: 0,
+        revision: 3066,
+        graph_health: {
+          revision: 3066,
+          reason_code: 'plan_graph_bytes_contour_missing',
+          graph_limits: {
+            bytes_estimate: 0,
+            bytes_contour_missing: true,
+            node_count: 276,
+            open_count: 51,
+          },
+        },
+        graph_limits: {
+          bytes_estimate: 0,
+          bytes_contour_missing: true,
+          node_count: 276,
+          open_count: 51,
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.revision, 3066);
+  assert.equal(c.summary.open_count, 51);
+  assert.equal(c.summary.bytes_contour_missing, true);
+  assert.equal(c.summary.reason_code, 'plan_graph_bytes_contour_missing');
+});
+
+test('prune dry_run compact is not mistaken for reports backlog', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        dry_run: true,
+        live_file_id_count: 530,
+        orphan_candidates: [],
+        orphan_count: 0,
+        would_delete: 0,
+        project_id: 1,
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.plan_prune_orphan_graph_storage');
+  assert.equal(c.summary.orphan_count, 0);
+  assert.equal(c.summary.live_file_id_count, 530);
+  assert.equal(c.summary.would_delete, 0);
+});
+
+test('archive_branch compact keeps eligible and archive_count', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        root_id: 'hub',
+        eligible: true,
+        archive_count: 12,
+        blocked_node_count: 0,
+        live_child_count: 0,
+        bytes_saved_estimate: 1922,
+        dry_run: true,
+        archive_ids: ['hub', 'leaf'],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.plan_archive_branch');
+  assert.equal(c.summary.eligible, true);
+  assert.equal(c.summary.archive_count, 12);
+  assert.equal(c.summary.blocked_node_count, 0);
+});
+
+test('cleanup_preview compact surfaces archivable leaf totals', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        home: 'project',
+        project_id: 1,
+        cleanup_preview: {
+          archivable_leaf_total_count: 191,
+          eligible_branch_count: 8,
+          bytes_estimate: 510045,
+          byte_pressure: true,
+          ingest_ready: false,
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.plan_cleanup_preview');
+  assert.equal(c.summary.archivable_leaf_total_count, 191);
+  assert.equal(c.summary.archivable_branch_count, 8);
+  assert.equal(c.summary.ingest_ready, false);
 });
 
 test('ingest_orphans dry_run compact includes orphan_count_source', () => {
@@ -510,4 +717,142 @@ test('multi-step batch compact includes summary.total', () => {
   assert.equal(c.steps.length, 2);
   assert.equal(c.steps[0].summary.bytes_estimate, 100);
   assert.equal(c.steps[1].summary.open_count, 10);
+});
+
+test('recovery_scan compact keeps candidate ids and next action', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        candidates: [
+          { node_id: 'an-e6cad2cc8748', reason: 'verification_failed' },
+          { node_id: 'pl-42df309d5c29', reason: 'verification_failed' },
+        ],
+        stale_claims: [],
+        wip_without_lease: [],
+        recovery_engine: { candidate_count: 2, stale_claim_count: 0 },
+        next_action: {
+          action: 'agents.plan_propose',
+          params: { node_id: 'an-e6cad2cc8748' },
+        },
+        timings_ms: { graph_load_ms: 12, scan_total_ms: 18, slo_budget_ms: 800 },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.plan_recovery_scan');
+  assert.equal(c.summary.candidate_count, 2);
+  assert.deepEqual(c.summary.candidate_ids, ['an-e6cad2cc8748', 'pl-42df309d5c29']);
+  assert.equal(c.summary.next_action, 'agents.plan_propose');
+  assert.equal(c.summary.timings_ms.scan_total_ms, 18);
+});
+
+test('demo status compact is not classified as work_next', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        success: true,
+        enabled: true,
+        state: 'healthy',
+        pool_depth: 4,
+        target_depth: 4,
+        heartbeat: 'ok',
+        sandbox_project_id: 12,
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'hosting.demo.status');
+  assert.equal(c.summary.pool_depth, 4);
+  assert.equal(c.summary.state, 'healthy');
+});
+
+test('check_field compact keeps allowed and reason', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        allowed: false,
+        reason: 'explicit_deny',
+        field_path: 'orders.profit_margin',
+        permission: 'write',
+        user_role: 'viewer',
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'data_access.check_field');
+  assert.equal(c.summary.allowed, false);
+  assert.equal(c.summary.reason, 'explicit_deny');
+});
+
+test('wallets.balance compact keeps balance rows', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        balances: [
+          { asset_id: 'agUSD', amount: 12 },
+          { asset_id: 'AGNT', amount: 3 },
+        ],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'wallets.balance');
+  assert.equal(c.summary.balance_count, 2);
+  assert.equal(c.summary.balances[0].asset_id, 'agUSD');
+});
+
+test('system.ready compact keeps ready, catalog, and recovery fields', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        ready: true,
+        draining: false,
+        admission_open: true,
+        git_sha: '40f9b735-dirty',
+        checks: {
+          database: 'ready',
+          mcp_hot_catalog_ready: 'complete',
+          event_loop_lag: 'ok',
+          event_loop_lag_ms: 0.6,
+        },
+        event_loop_lag_ms: 0.6,
+        postgres_circuit_open: false,
+        recovery_count_1h: 2,
+        last_recovery_trigger: 'connection_closed:InterfaceError',
+        traffic_ready: true,
+        platform_deferred_routers_mounted: ['crm'],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'system.ready');
+  assert.equal(c.summary.ready, true);
+  assert.equal(c.summary.mcp_hot_catalog_ready, 'complete');
+  assert.equal(c.summary.recovery_count_1h, 2);
+});
+
+test('quota breakdown compact keeps cache_hit and timings', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        success: true,
+        cache_hit: true,
+        source: 'measure_v2',
+        artifact: { used_gate: 10, used_live: 8, limit: -1 },
+        release_pointer_issues: [{ issue: 'dangling_release_pointer' }],
+        breakdown_timings_ms: { total: 0.2 },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'hosting.quota.breakdown');
+  assert.equal(c.summary.cache_hit, true);
+  assert.equal(c.summary.pointer_issue_count, 1);
+  assert.equal(c.summary.breakdown_timings_ms.total, 0.2);
 });
