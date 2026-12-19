@@ -83,7 +83,11 @@ import {
   reconcileResolvedWgBatch,
   reconcileWgCandidateNodeIds,
 } from './lib/mcpDiagnosticsCli.mjs';
-import { ensureClaimAgentId, runOperatorParentRollup } from './lib/mcpWgRun.mjs';
+import {
+  attachOperatorWorkNextAgentId,
+  ensureClaimAgentId,
+  runOperatorParentRollup,
+} from './lib/mcpWgRun.mjs';
 import {
   compactWorkNextParams,
   workNextParamsFromOperatorTail,
@@ -120,6 +124,7 @@ Commands:
   plan                agents.plan_get (default compact; pass detail= body node_id= …)
   wg-loop|work-loop   plan_get → work_next sequential (mcp_work_loop_v1 read spine)
   wg-revision         plan_get detail=summary (revision only, fast)
+  graph-health        agents.graph_health_meta (lite loop tick — not full graph_health scan)
   wg-cleanup-preview  agents.plan_cleanup_preview (leaf_limit=16 default)
   wg-cleanup-apply    agents.plan_cleanup_apply (dry_run=true default; dry_run=false + revision for apply)
   wg-claim|claim      plan_claim (+ auto if_match_revision prefetch)
@@ -279,6 +284,7 @@ async function main() {
     case 'work-next': {
       const wnExtra = paramsFromTail(projectId, tail);
       const wnParams = workNextParamsFromOperatorTail(projectId, wnExtra);
+      await attachOperatorWorkNextAgentId(projectId, wnParams, 'mcp-op work-next');
       batch = singleActionBatch(
         'agents.work_next',
         wnParams,
@@ -312,6 +318,7 @@ async function main() {
     case 'wg-loop':
     case 'work-loop': {
       const loopExtra = paramsFromTail(projectId, tail);
+      await attachOperatorWorkNextAgentId(projectId, loopExtra, 'mcp-op wg-loop');
       const loopBatch = wgLoopBatch(projectId, { work_next: loopExtra });
       phaseLog('wg-loop: coalesced plan_get → work_next (one MCP batch, shared prefetch)');
       const { raw: loopRaw, compact: loopCompact } = await runSingleBatch(loopBatch, {
@@ -324,6 +331,17 @@ async function main() {
     }
     case 'wg-revision': {
       batch = wgPlanRevisionBatch(projectId);
+      break;
+    }
+    case 'graph-health':
+    case 'graph-health-lite': {
+      const ghParams = paramsFromTail(projectId, tail);
+      batch = singleActionBatch(
+        'agents.graph_health_meta',
+        ghParams,
+        projectId,
+        'mcp-op graph-health',
+      );
       break;
     }
     case 'wg-cleanup-preview':

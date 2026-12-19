@@ -680,7 +680,10 @@ export async function runTailPhase(pid, httpOpts = {}) {
       httpOpts,
     );
   }
-  const tailBatch = platformIntakeTailBatch(pid);
+  const { attachOperatorWorkNextAgentId } = await import('./mcpWgRun.mjs');
+  const wnParams = {};
+  await attachOperatorWorkNextAgentId(pid, wnParams, 'intake');
+  const tailBatch = platformIntakeTailBatch(pid, { work_next: wnParams });
   const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
   const timeoutMs = intakeTailHandoffTimeoutMs();
   if (intakeTailPhasedRevisionEnabled()) {
@@ -748,9 +751,14 @@ async function runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts = {}) {
     {
       id: 'wg',
       action: 'agents.work_next',
-      params: compactWorkNextParams(pid, {
-        ...(planRev > 0 ? { graph_revision: planRev, plan_revision: planRev } : {}),
-      }),
+      params: await (async () => {
+        const { attachOperatorWorkNextAgentId } = await import('./mcpWgRun.mjs');
+        const wn = compactWorkNextParams(pid, {
+          ...(planRev > 0 ? { graph_revision: planRev, plan_revision: planRev } : {}),
+        });
+        await attachOperatorWorkNextAgentId(pid, wn, 'intake');
+        return wn;
+      })(),
     },
     httpOpts,
   );

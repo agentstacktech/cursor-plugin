@@ -20,16 +20,28 @@ import {
   planOperatorCloseParamsFromTail,
 } from './mcpWorkGraphCli.mjs';
 
-function agentsListItemsFromStep(step) {
-  const data = stepResultData(step);
+function agentsListItemsFromData(data) {
   if (Array.isArray(data?.items)) return data.items;
   if (Array.isArray(data?.agents)) return data.agents;
-  const raw = step?.result?.data;
-  if (raw && typeof raw === 'object') {
-    if (Array.isArray(raw.items)) return raw.items;
-    if (Array.isArray(raw.agents)) return raw.agents;
-  }
   return [];
+}
+
+function agentsListItemsFromStep(step) {
+  const fromData = agentsListItemsFromData(stepResultData(step));
+  if (fromData.length) return fromData;
+  return agentsListItemsFromData(step?.result?.data);
+}
+
+/** Collapsed single-step execute puts ``items`` on ``data``, not ``steps[]``. */
+export function agentsListItemsFromExecute(raw) {
+  for (const step of responseSteps(raw)) {
+    if (step?.action && step.action !== 'agents.list') continue;
+    const items = agentsListItemsFromStep(step);
+    if (items.length) return items;
+  }
+  const collapsed = agentsListItemsFromData(raw?.data);
+  if (collapsed.length) return collapsed;
+  return agentsListItemsFromData(raw);
 }
 
 function defaultClaimAgentIdFromList(data) {
@@ -60,14 +72,9 @@ async function prefetchClaimAgentIdFromList(projectId) {
     },
     { timeoutMs: timeoutMsForAction('agents.list') },
   );
-  for (const step of responseSteps(raw)) {
-    if (step?.action !== 'agents.list' || step?.status !== 'success') continue;
-    const items = agentsListItemsFromStep(step);
-    const id = defaultClaimAgentIdFromList(
-      items.length ? { items } : stepResultData(step),
-    );
-    if (id) return id;
-  }
+  const items = agentsListItemsFromExecute(raw);
+  const id = defaultClaimAgentIdFromList(items.length ? { items } : raw?.data);
+  if (id) return id;
   return undefined;
 }
 
@@ -90,9 +97,15 @@ async function prefetchClaimAgentIdFromWorkNext(projectId) {
     },
     { timeoutMs: timeoutMsForAction('agents.work_next') },
   );
+  const rows = [];
   for (const step of responseSteps(wnRaw)) {
     if (step?.action !== 'agents.work_next' || step?.status !== 'success') continue;
-    const data = stepResultData(step);
+    rows.push(stepResultData(step));
+  }
+  if (!rows.length && wnRaw?.data && typeof wnRaw.data === 'object') {
+    rows.push(wnRaw.data);
+  }
+  for (const data of rows) {
     const aid = data?.next_action?.params?.agent_id;
     if (aid !== undefined && aid !== null && String(aid).trim()) {
       return String(aid).trim();
@@ -108,6 +121,36 @@ async function prefetchClaimAgentIdFromWorkNext(projectId) {
     }
   }
   return undefined;
+}
+
+/** @param {number} projectId */
+export async function resolveOperatorAgentId(projectId) {
+  const envDefault = String(process.env.AGENTSTACK_OPERATOR_CLAIM_AGENT_ID || '').trim();
+  if (envDefault) return envDefault;
+  return prefetchDefaultClaimAgentId(projectId);
+}
+
+/**
+ * work_next held-lease continuation needs the same caller id as plan_claim.
+ * Missing fleet id leaves the poll anonymous — do not fail the read.
+ * @param {number} projectId
+ * @param {Record<string, unknown>} params
+ * @param {string} label
+ */
+export async function attachOperatorWorkNextAgentId(projectId, params, label) {
+  if (params.agent_id !== undefined && params.agent_id !== null && String(params.agent_id).trim()) {
+    return params;
+  }
+  try {
+    const agentId = await resolveOperatorAgentId(projectId);
+    if (agentId) {
+      params.agent_id = agentId;
+      phaseLog(`${label}: work_next agent_id=${agentId}`);
+    }
+  } catch {
+    /* anonymous compact poll remains valid */
+  }
+  return params;
 }
 
 /** @param {number} projectId */
@@ -190,7 +233,7 @@ export async function ensureClaimAgentId(projectId, params, label) {
     return params;
   }
   phaseLog(`${label}: prefetch agent_id …`);
-  let agentId = await prefetchDefaultClaimAgentId(projectId);
+  let agentId = await resolveOperatorAgentId(projectId);
   const nodeIds = params.node_ids;
   const ensureNode =
     Array.isArray(nodeIds) && nodeIds.length

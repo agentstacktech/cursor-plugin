@@ -122,6 +122,13 @@ test('batchTimeoutMs uses short bus notify budget for ack/reply', () => {
   }
 });
 
+test('graph_health_meta uses probe timeout not heavy sync budget', () => {
+  const meta = timeoutMsForAction('agents.graph_health_meta');
+  const full = timeoutMsForAction('agents.graph_health');
+  assert.ok(meta <= 45_000);
+  assert.ok(full > meta);
+});
+
 test('stale intake lock helper is exported', () => {
   assert.equal(typeof removeStaleIntakeLockIfNeeded, 'function');
 });

@@ -6,6 +6,7 @@ import {
   planRevisionFromData,
   planRevisionFromExecute,
 } from './lib/mcpOpStepData.mjs';
+import { agentsListItemsFromExecute } from './lib/mcpWgRun.mjs';
 import {
   compactPlanGetParams,
   compactWorkNextParams,
@@ -50,6 +51,13 @@ assert.equal(cleanupApply.steps[1].action, 'agents.plan_cleanup_apply');
 assert.equal(wgLoopSteps(1)[0].action, 'agents.plan_get');
 assert.equal(wgLoopSteps(1)[1].action, 'agents.work_next');
 assert.deepEqual(wgLoopSteps(1)[1].dependsOn, ['plan']);
+assert.equal(
+  agentsListItemsFromExecute({
+    ok: true,
+    data: { items: [{ uuid: 'orch-1', title: 'Project Orchestrator', status: 'live' }] },
+  })[0].uuid,
+  'orch-1',
+);
 assert.equal(compactWorkNextParams(1).rank_only, true);
 assert.equal(workNextParamsFromOperatorTail(1).rank_only, true);
 assert.equal(

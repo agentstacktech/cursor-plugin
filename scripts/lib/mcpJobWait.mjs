@@ -7,7 +7,7 @@ import { operatorBatchOptions } from './mcpOpPresets.mjs';
 import { stepResultData } from './mcpCompactSummary.mjs';
 import { responseSteps } from './mcpIntakePhased.mjs';
 
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'succeeded']);
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -18,11 +18,19 @@ function asRecord(value) {
   return value;
 }
 
-function jobStatusFromEnvelope(envelope) {
-  const steps = responseSteps(envelope);
+export function jobStatusFromEnvelope(envelope) {
+  const root = asRecord(envelope) || {};
+  const data = asRecord(root.data);
+  // ``discovery.job_status`` stores the execute batch under ``data.steps``.
+  // ``responseSteps`` treats that array as the MCP batch and would read the
+  // inner action status (``ok`` / ``success``) instead of the job status.
+  if (data && (typeof data.job_id === 'string' || typeof data.jobId === 'string')) {
+    return data;
+  }
+  const steps = responseSteps(root);
   const step = steps[0];
-  const data = step ? stepResultData(step) : envelope?.data;
-  return asRecord(data) || asRecord(envelope) || {};
+  const extracted = step ? stepResultData(step) : data;
+  return asRecord(extracted) || data || root;
 }
 
 function pollTimeoutMs() {
@@ -116,7 +124,11 @@ export async function pollMcpJobUntilTerminal(jobId, opts = {}) {
     opts.onProgress?.(last);
     const status = String(data.status ?? '').toLowerCase();
     if (TERMINAL.has(status)) {
-      return { ...last, ok: status === 'completed', terminal: true };
+      return {
+        ...last,
+        ok: status === 'completed' || status === 'succeeded',
+        terminal: true,
+      };
     }
     await sleep(delayMs);
     const maxDelay = Math.max(

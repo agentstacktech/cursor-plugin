@@ -202,9 +202,8 @@ function parseKeyValueRestParams(rest, { paramsIdx = -1 } = {}) {
     }
     let val = coerceCliParamValue(t.slice(eq + 1), key);
     if (
-      key === 'report_ids' &&
-      typeof val === 'string' &&
-      val.includes(',')
+      (key === 'report_ids' || key === 'archive_ids' || key === 'node_ids') &&
+      typeof val === 'string'
     ) {
       val = val
         .split(',')
@@ -595,7 +594,35 @@ async function main() {
       `[mcp-execute] POST ${baseUrl.replace(/\/$/, '')}/mcp action=${probeAction || '(batch)'} timeoutMs=${httpTimeoutMs}`,
     );
   }
-  let out = await executeBatch(batch, { timeoutMs: httpTimeoutMs });
+  let out;
+  try {
+    out = await executeBatch(batch, { timeoutMs: httpTimeoutMs });
+  } catch (enqueueErr) {
+    const msg = String(enqueueErr?.message || enqueueErr);
+    const {
+      isDurableIdempotencyConflictMessage,
+      tryDurableReplayViaJobStatus,
+    } = await import('./lib/mcpDurableReplayFallback.mjs');
+    if (
+      isDurableIdempotencyConflictMessage(msg) &&
+      batch?.options?.async &&
+      batch?.options?.idempotency_key
+    ) {
+      const replay = await tryDurableReplayViaJobStatus(batch, executeBatch, {
+        timeoutMs: httpTimeoutMs,
+      });
+      if (replay) {
+        console.error(
+          '[mcp-execute] async idempotency conflict — returned discovery.job_status receipt',
+        );
+        out = replay;
+      } else {
+        throw enqueueErr;
+      }
+    } else {
+      throw enqueueErr;
+    }
+  }
   out = normalizeSingleExecuteEnvelope(out);
   const steps = out?.data?.steps ?? out?.steps;
   if (Array.isArray(steps)) {

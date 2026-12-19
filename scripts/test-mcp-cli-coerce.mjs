@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { coerceCliParamValue } from './mcp-execute.mjs';
+import { coerceCliParamValue, parseKeyValueRestParams } from './mcp-execute.mjs';
 import { peelBusTextFlags } from './lib/mcpBusCli.mjs';
 import { normalizeStepParams } from './lib/mcpOpParams.mjs';
 
@@ -27,6 +27,17 @@ const batch = normalizeStepParams(1, {
 assert.deepEqual(batch.report_ids, batchIds);
 assert.equal(batch.include_body, true);
 assert.deepEqual(batch.envelope, { mode: 'compact' });
+
+const archiveCsv = parseKeyValueRestParams([
+  'archive_ids=pl-a,pl-b',
+]);
+assert.deepEqual(archiveCsv.archive_ids, ['pl-a', 'pl-b']);
+const archiveOne = parseKeyValueRestParams(['archive_ids=pl-only']);
+assert.deepEqual(archiveOne.archive_ids, ['pl-only']);
+const nodeCsv = parseKeyValueRestParams(['node_ids=hl-a,hl-b']);
+assert.deepEqual(nodeCsv.node_ids, ['hl-a', 'hl-b']);
+const nodeOne = parseKeyValueRestParams(['node_ids=hl-only']);
+assert.deepEqual(nodeOne.node_ids, ['hl-only']);
 
 const adminRepair = normalizeStepParams(
   1,

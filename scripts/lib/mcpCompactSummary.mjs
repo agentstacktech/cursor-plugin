@@ -68,6 +68,42 @@ function compactExecuteTimings(executeResponse) {
   return Object.keys(picked).length > 0 ? picked : undefined;
 }
 
+function batchGetSummary(data) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const rows = Array.isArray(data.reports) ? data.reports : [];
+  const openIds = [];
+  let resolvedCount = 0;
+  let notFoundCount = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    if (row.not_found) {
+      notFoundCount += 1;
+      continue;
+    }
+    const status = String(row.status || '').trim().toLowerCase();
+    if (status === 'resolved' || status === 'closed') {
+      resolvedCount += 1;
+      continue;
+    }
+    const rid = row.report_id ?? row.id;
+    if (rid) openIds.push(rid);
+  }
+  const out = {
+    count: data.count ?? rows.length,
+    open_count: openIds.length,
+    resolved_count: resolvedCount,
+    not_found_count: notFoundCount,
+  };
+  if (openIds.length) out.open_report_ids = openIds.slice(0, 20);
+  if (data.truncated) out.truncated = true;
+  if (data.requested_count !== undefined) out.requested_count = data.requested_count;
+  if (Array.isArray(data.omitted_report_ids) && data.omitted_report_ids.length) {
+    out.omitted_report_ids = data.omitted_report_ids.slice(0, 20);
+  }
+  if (data.next_action) out.next_action = data.next_action;
+  return out;
+}
+
 function inboxSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
   if (typeof data.poll_status === 'string') {
@@ -82,6 +118,15 @@ function inboxSummary(data) {
             ok: h.ok,
           }))
         : undefined,
+      ack_targets: Array.isArray(data.ack_targets)
+        ? data.ack_targets.slice(0, 200).map((row) => ({
+            conversation_id: row.conversation_id,
+            message_id: row.message_id,
+            handle: row.handle,
+            provider_message_id: row.provider_message_id,
+          }))
+        : undefined,
+      ack_targets_complete: data.ack_targets_complete,
     };
   }
   if (Array.isArray(data.by_handle)) {
@@ -369,6 +414,46 @@ const BY_ACTION = {
       traffic_ready: data?.traffic_ready,
     };
   },
+  'hosting.demo_store.status': (data) =>
+    pick(data, [
+      'project_id',
+      'listing_count',
+      'marketplace_listing_count',
+      'storefront_index_row_count',
+      'ecs_global_count',
+      'catalog_parity',
+      'catalog_scope',
+      'index_ready',
+      'storefront_warming',
+    ]),
+  'projects.get_stats': (data) =>
+    pick(data, ['project_id', 'users_count', 'users_count_basis', 'status']),
+  'projects.get_projects': (data) => {
+    const items = Array.isArray(data?.items)
+      ? data.items
+      : Array.isArray(data?.projects)
+        ? data.projects
+        : [];
+    const first = items[0] && typeof items[0] === 'object' ? items[0] : {};
+    const groups =
+      data?.groups_by_access_tier && typeof data.groups_by_access_tier === 'object'
+        ? Object.fromEntries(
+            Object.entries(data.groups_by_access_tier).map(([tier, rows]) => [
+              tier,
+              Array.isArray(rows) ? rows.length : 0,
+            ]),
+          )
+        : undefined;
+    return {
+      count: data?.count ?? items.length,
+      unique_count: data?.unique_count,
+      total_projects: data?.total_projects,
+      first_id: first.id ?? first.project_id,
+      caller_role: first.caller_role ?? data?.execute_context_caller_role,
+      access_tier: first.access_tier,
+      groups_by_access_tier: groups,
+    };
+  },
   'wallets.balance': (data) => {
     const balances = Array.isArray(data?.balances) ? data.balances : [];
     return {
@@ -397,6 +482,7 @@ const BY_ACTION = {
   'bots.bus.send': (data) =>
     pick(data, ['message_id', 'job_id', 'conversation_id', 'dry_run']),
   'agents.work_next': workNextSummary,
+  'agents.work_status': workStatusSummary,
   'hosting.demo.status': (data) =>
     pick(data, [
       'enabled',
@@ -443,8 +529,8 @@ const BY_ACTION = {
       'ecs_global_count',
       'read_model',
     ]),
-  'agents.plan_get': (data) =>
-    pick(data, [
+  'agents.plan_get': (data) => {
+    const out = pick(data, [
       'revision',
       'content_hash',
       'home',
@@ -453,7 +539,27 @@ const BY_ACTION = {
       'summary',
       'graph_empty_reason',
       'node_id',
-    ]),
+    ]);
+    const tasks = data?.task_list?.tasks;
+    if (Array.isArray(tasks) && tasks.length > 0) {
+      out.cards = tasks.slice(0, 8).map((task) =>
+        pick(task, [
+          'id',
+          'status',
+          'title',
+          'claimable',
+          'defer_reason',
+          'lease_until',
+          'agent_id',
+          'chunk_id',
+          'prompt_stub',
+          'body_fields_empty',
+          'body_read_error',
+        ]),
+      );
+    }
+    return out;
+  },
   'agents.plan_claim': (data) =>
     pick(data, ['claimed', 'revision', 'wip_full', 'error_code', 'skipped']),
   'agents.plan_patch': (data) =>
@@ -474,6 +580,7 @@ const BY_ACTION = {
     pick(data, ['success', 'gates', 'reason', 'recovery_hint']),
   'diagnostics.reports.backlog_summary': backlogSummary,
   'diagnostics.reports.ingest_orphans': backlogSummary,
+  'diagnostics.reports.batch_get': (data) => batchGetSummary(data),
   'diagnostics.report_list': (data) => {
     if (!data || typeof data !== 'object') return { raw: true };
     const rows = data.reports ?? data.items;
@@ -518,6 +625,21 @@ const BY_ACTION = {
   'hosting.git.status': hostingGitSummary,
   'hosting.journal.job_status': (data) =>
     pick(data, ['job_id', 'status', 'target', 'built_from_sha', 'error']),
+  'discovery.job_status': (data) => {
+    const out = pick(data, [
+      'job_id',
+      'status',
+      'domain_status',
+      'durable',
+      'status_source',
+      'cancel_requested',
+    ]);
+    const timings = data?.result?.timings;
+    if (timings && typeof timings === 'object' && timings.queue_wait_ms !== undefined) {
+      out.queue_wait_ms = timings.queue_wait_ms;
+    }
+    return out;
+  },
   'scheduler.list_tasks': (data) => {
     if (!data || typeof data !== 'object') return { raw: true };
     const scope = data.effective_scope;
@@ -561,8 +683,37 @@ function isPlanGetCollapsed(data) {
   );
 }
 
-function collapsedDataSummary(data) {
+function workStatusSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
+  const plan = data.plan_summary && typeof data.plan_summary === 'object' ? data.plan_summary : {};
+  return {
+    state: data.state,
+    revision: data.revision ?? plan.revision,
+    open_count: plan.open_count ?? data.open_count,
+    execution_ready_leaves: plan.execution_ready_leaves,
+    blocked: plan.blocked ?? plan.blocked_leaves,
+    next_action: 'agents.work_next',
+  };
+}
+
+function collapsedDataSummary(data, action) {
+  if (!data || typeof data !== 'object') return { raw: true };
+  const act = String(action || data._operator_step_action || '').trim();
+  if (act && typeof BY_ACTION[act] === 'function') {
+    return { kind: act, ...BY_ACTION[act](data) };
+  }
+  if (
+    (typeof data.job_id === 'string' || typeof data.jobId === 'string') &&
+    data.durable === true
+  ) {
+    return { kind: 'discovery.job_status', ...BY_ACTION['discovery.job_status'](data) };
+  }
+  if (
+    data.diagnostics?.claim_readiness_sot === 'agents.work_next' ||
+    typeof data.diagnostics?.summary_state_note === 'string'
+  ) {
+    return { kind: 'agents.work_status', ...workStatusSummary(data) };
+  }
   if (data.profile && typeof data.profile === 'object') {
     const p = data.profile;
     const surface = p.auth_surface && typeof p.auth_surface === 'object' ? p.auth_surface : {};
@@ -659,6 +810,18 @@ function collapsedDataSummary(data) {
   if (data.ready !== undefined && data.checks && typeof data.checks === 'object') {
     return { kind: 'system.ready', ...BY_ACTION['system.ready'](data) };
   }
+  if (data.catalog_parity !== undefined && data.listing_count !== undefined) {
+    return { kind: 'hosting.demo_store.status', ...BY_ACTION['hosting.demo_store.status'](data) };
+  }
+  if (data.users_count !== undefined && data.users_count_basis !== undefined) {
+    return { kind: 'projects.get_stats', ...BY_ACTION['projects.get_stats'](data) };
+  }
+  if (
+    data.groups_by_access_tier !== undefined &&
+    (Array.isArray(data.projects) || Array.isArray(data.items))
+  ) {
+    return { kind: 'projects.get_projects', ...BY_ACTION['projects.get_projects'](data) };
+  }
   if (Array.isArray(data.balances)) {
     return { kind: 'wallets.balance', ...BY_ACTION['wallets.balance'](data) };
   }
@@ -698,10 +861,17 @@ function collapsedDataSummary(data) {
   if (data.healed !== undefined && data.bytes_saved !== undefined) {
     return { kind: 'agents.plan_heal_leaf', ...planHealLeafSummary(data) };
   }
-  if (Array.isArray(data.reports) && data.count !== undefined) {
+  if (Array.isArray(data.reports)) {
+    if (
+      act === 'diagnostics.reports.batch_get' ||
+      data.truncated === true ||
+      Array.isArray(data.omitted_report_ids)
+    ) {
+      return { kind: 'diagnostics.reports.batch_get', ...batchGetSummary(data) };
+    }
     return {
       kind: 'diagnostics.report_list',
-      count: data.count,
+      count: data.count ?? data.reports.length,
       top_report_ids: data.reports.slice(0, 5).map((r) => r.report_id ?? r.id),
     };
   }
@@ -765,7 +935,18 @@ function workGraphHonestPartial(executeResponse) {
  */
 export function compactExecuteSummary(executeResponse, opts = {}) {
   if (opts.full) return executeResponse;
-  const steps = executeResponse?.data?.steps ?? executeResponse?.steps ?? [];
+  const envelopeData = executeResponse?.data;
+  // ``discovery.job_status`` stores the execute batch under ``data.steps``.
+  // Those inner rows are the job result, not the MCP batch.
+  const jobStatusEnvelope =
+    envelopeData &&
+    typeof envelopeData === 'object' &&
+    (typeof envelopeData.job_id === 'string' || typeof envelopeData.jobId === 'string');
+  const steps = jobStatusEnvelope
+    ? Array.isArray(executeResponse?.steps)
+      ? executeResponse.steps
+      : []
+    : (executeResponse?.data?.steps ?? executeResponse?.steps ?? []);
   const wgPartial = workGraphHonestPartial(executeResponse);
   const intakePartial = batchHonestPartial(executeResponse, steps);
   const envelopeOk =
@@ -776,7 +957,11 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
   if (!steps || steps.length === 0) {
     if (envelopeOk) {
       const data = executeResponse?.data;
-      if (data && typeof data === 'object' && !Array.isArray(data.steps)) {
+      if (
+        data &&
+        typeof data === 'object' &&
+        (jobStatusEnvelope || !Array.isArray(data.steps))
+      ) {
         const dataForSummary = { ...data };
         if (
           Array.isArray(executeResponse?.next_actions) &&
@@ -789,7 +974,10 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
           ok: true,
           ...(wgPartial ? { partial_success: true } : {}),
           collapsed: true,
-          summary: collapsedDataSummary(dataForSummary),
+          summary: collapsedDataSummary(
+            dataForSummary,
+            executeResponse?._operator_step_action,
+          ),
           ...(timings ? { timings } : {}),
           ...(wgPartial && executeResponse?.recovery_hint
             ? { recovery_hint: executeResponse.recovery_hint }
@@ -808,7 +996,7 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
         return {
           ok: true,
           collapsed: true,
-          summary: collapsedDataSummary(stepPayload),
+          summary: collapsedDataSummary(stepPayload, single?.action),
           ...(timings ? { timings } : {}),
         };
       }
@@ -827,7 +1015,7 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
           ok: true,
           partial_success: true,
           collapsed: true,
-          summary: collapsedDataSummary(data),
+          summary: collapsedDataSummary(data, executeResponse?._operator_step_action),
           recovery_hint: executeResponse?.recovery_hint,
           termination_kind: data.termination_kind,
         };

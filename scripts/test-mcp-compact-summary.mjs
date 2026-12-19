@@ -90,6 +90,34 @@ test('inbox compact summary keeps unacked totals', () => {
   assert.equal(batched.steps[0].summary.by_handle[0].unacked, 8);
 });
 
+test('inbox compact summary keeps ack targets without bodies', () => {
+  const raw = {
+    ok: true,
+    data: {
+      poll_status: 'complete',
+      unacked_inbound_count_complete: true,
+      unacked_inbound_total: 1,
+      by_handle: [{ handle: 'cursor-ops', ok: true, unacked_inbound: 1 }],
+      ack_targets_complete: true,
+      ack_targets: [
+        {
+          conversation_id: 'agentbus:cursor-ops',
+          message_id: 'mid-1',
+          handle: 'cursor-ops',
+          provider_message_id: 'prov-1',
+          text: 'should drop',
+        },
+      ],
+      conversations: [{ messages: [{ text: 'secret' }] }],
+    },
+  };
+  const c = compactExecuteSummary(raw, { full: false });
+  assert.equal(c.summary.ack_targets[0].message_id, 'mid-1');
+  assert.equal(c.summary.ack_targets[0].text, undefined);
+  assert.equal(c.summary.ack_targets_complete, true);
+  assert.equal(c.summary.conversations, undefined);
+});
+
 test('full mode returns raw envelope', () => {
   const raw = { ok: true, steps: [] };
   assert.deepEqual(compactExecuteSummary(raw, { full: true }), raw);
@@ -663,6 +691,34 @@ test('scheduler.list_tasks compact surfaces count and readiness', () => {
   assert.equal(c.steps[0].summary.readiness, 'ready');
 });
 
+test('diagnostics.reports.batch_get compact keeps status histogram', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      _operator_step_action: 'diagnostics.reports.batch_get',
+      data: {
+        count: 3,
+        reports: [
+          { report_id: 'rpt_open', status: 'open' },
+          { report_id: 'rpt_done', status: 'resolved' },
+          { report_id: 'rpt_gone', not_found: true },
+        ],
+        truncated: true,
+        requested_count: 5,
+        omitted_report_ids: ['rpt_x', 'rpt_y'],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'diagnostics.reports.batch_get');
+  assert.equal(c.summary.open_count, 1);
+  assert.deepEqual(c.summary.open_report_ids, ['rpt_open']);
+  assert.equal(c.summary.resolved_count, 1);
+  assert.equal(c.summary.not_found_count, 1);
+  assert.equal(c.summary.truncated, true);
+  assert.deepEqual(c.summary.omitted_report_ids, ['rpt_x', 'rpt_y']);
+});
+
 test('diagnostics.report_list compact surfaces count and top ids', () => {
   const c = compactExecuteSummary(
     {
@@ -680,6 +736,45 @@ test('diagnostics.report_list compact surfaces count and top ids', () => {
   assert.equal(c.collapsed, true);
   assert.equal(c.summary.count, 2);
   assert.deepEqual(c.summary.top_report_ids, ['rpt_a', 'rpt_b']);
+});
+
+test('diagnostics.report_list compact counts rows when count omitted', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        reports: [
+          { report_id: 'rpt_a', severity: 's1', status: 'open' },
+          { report_id: 'rpt_b', severity: 's2', status: 'open' },
+        ],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'diagnostics.report_list');
+  assert.equal(c.summary.count, 2);
+});
+
+test('agents.work_status compact is not labeled work_next', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      _operator_step_action: 'agents.work_status',
+      data: {
+        state: 'actionable',
+        revision: 12,
+        plan_summary: { open_count: 4, execution_ready_leaves: 1, blocked: 0, revision: 12 },
+        diagnostics: {
+          claim_readiness_sot: 'agents.work_next',
+          summary_state_note: 'structural rollup only',
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.work_status');
+  assert.equal(c.summary.open_count, 4);
+  assert.equal(c.summary.next_action, 'agents.work_next');
 });
 
 test('multi-step batch compact includes summary.total', () => {
@@ -834,6 +929,143 @@ test('system.ready compact keeps ready, catalog, and recovery fields', () => {
   assert.equal(c.summary.ready, true);
   assert.equal(c.summary.mcp_hot_catalog_ready, 'complete');
   assert.equal(c.summary.recovery_count_1h, 2);
+});
+
+test('scoped plan_get compact keeps card claim and body honesty', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        revision: 12,
+        content_hash: 'abc',
+        home: 'project',
+        scope: 'project',
+        task_list: {
+          tasks: [
+            {
+              id: 'arch-react-scaffold',
+              status: 'ready',
+              title: 'React',
+              claimable: false,
+              defer_reason: 'deferred_w7_router_diet',
+              chunk_id: 'fac7479bdd2c7c5b',
+              body_fields_empty: true,
+              prompt: 'drop-me',
+            },
+          ],
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'agents.plan_get');
+  assert.equal(c.summary.cards[0].id, 'arch-react-scaffold');
+  assert.equal(c.summary.cards[0].defer_reason, 'deferred_w7_router_diet');
+  assert.equal(c.summary.cards[0].body_fields_empty, true);
+  assert.equal(c.summary.cards[0].prompt, undefined);
+});
+
+test('discovery.job_status compact keeps job receipt, not inner ping steps', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        job_id: 'mcp-1-1-replay',
+        status: 'completed',
+        durable: true,
+        status_source: 'durable',
+        result: {
+          timings: { queue_wait_ms: 12.5 },
+          steps: [{ id: 's1', action: 'system.ping', status: 'success' }],
+        },
+        steps: [{ id: 's1', action: 'system.ping', status: 'success', ok: true }],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.collapsed, true);
+  assert.equal(c.summary.kind, 'discovery.job_status');
+  assert.equal(c.summary.job_id, 'mcp-1-1-replay');
+  assert.equal(c.summary.status, 'completed');
+  assert.equal(c.summary.queue_wait_ms, 12.5);
+  assert.equal(c.steps, undefined);
+});
+
+test('demo store status compact keeps catalog parity counts', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        success: true,
+        project_id: 2,
+        listing_count: 3,
+        marketplace_listing_count: 3,
+        storefront_index_row_count: 3,
+        ecs_global_count: 3,
+        catalog_parity: true,
+        catalog_scope: 'project',
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'hosting.demo_store.status');
+  assert.equal(c.summary.listing_count, 3);
+  assert.equal(c.summary.catalog_parity, true);
+  assert.equal(c.summary.ecs_global_count, 3);
+});
+
+test('projects.get_stats compact keeps users_count basis', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        project_id: 1,
+        users_count: 905,
+        users_count_basis: 'non_blank_member_rows',
+        status: 'ok',
+        timestamp: '2026-12-19T10:00:00Z',
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'projects.get_stats');
+  assert.equal(c.summary.users_count, 905);
+  assert.equal(c.summary.users_count_basis, 'non_blank_member_rows');
+});
+
+test('projects.get_projects compact keeps access_tier and counts', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        success: true,
+        projects: [
+          {
+            id: 1,
+            caller_role: 'owner',
+            access_tier: 'owner',
+          },
+        ],
+        items: [
+          {
+            id: 1,
+            caller_role: 'owner',
+            access_tier: 'owner',
+          },
+        ],
+        count: 1,
+        unique_count: 1007,
+        total_projects: 1007,
+        groups_by_access_tier: { owner: [{ id: 1 }], admin: [], member: [] },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.kind, 'projects.get_projects');
+  assert.equal(c.summary.access_tier, 'owner');
+  assert.equal(c.summary.caller_role, 'owner');
+  assert.equal(c.summary.unique_count, 1007);
+  assert.equal(c.summary.groups_by_access_tier.owner, 1);
 });
 
 test('quota breakdown compact keeps cache_hit and timings', () => {

@@ -28,6 +28,9 @@ const LIGHT_PROBE_ACTIONS = new Set([
   'auth.get_profile',
   'auth.me',
   'discovery.list',
+  // Lite graph contour polls (not in heavy snapshot — avoid 195s budget on meta-only reads).
+  'agents.graph_health_meta',
+  'agents.plan_graph_limits_snapshot',
 ]);
 
 function lightProbeTimeoutMs() {

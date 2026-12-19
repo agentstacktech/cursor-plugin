@@ -265,7 +265,7 @@ export function intakeWorkNextParams(pid) {
   return compactWorkNextParams(pid, { expand: ['orphan_backlog_top3'], ...defer });
 }
 
-export function platformIntakeTailBatch(pid = 1) {
+export function platformIntakeTailBatch(pid = 1, overrides = {}) {
   const steps = [
     {
       id: 'plan',
@@ -292,7 +292,7 @@ export function platformIntakeTailBatch(pid = 1) {
     steps.push({
       id: 'wg',
       action: 'agents.work_next',
-      params: intakeWorkNextParams(pid),
+      params: { ...intakeWorkNextParams(pid), ...(overrides.work_next || {}) },
     });
   }
   return {

@@ -18,7 +18,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | File | Use |
 |------|-----|
 | [mcp-op.mjs](mcp-op.mjs) | **Primary** — intake, WG, safe-cycle, read-bootstrap, job-wait, bus |
-| [mcp-execute.mjs](mcp-execute.mjs) | Single action; `--async`, `--idempotency-key`, `--compact`; exits 0/1 when HTTP completes |
+| [mcp-execute.mjs](mcp-execute.mjs) | Single action; `--async`, `--idempotency-key`, `--compact`; exits 0/1 when HTTP completes. `archive_ids=` / `report_ids=` / `node_ids=` CSV coerce to string lists. Async idempotency conflict falls back to `discovery.job_status` via [lib/mcpDurableReplayFallback.mjs](lib/mcpDurableReplayFallback.mjs) |
 | Repo [scripts/ops_kill_stale_agentstack_children.ps1](../../../scripts/ops_kill_stale_agentstack_children.ps1) | `npm run mcp:kill-stale` — orphan `mcp-execute` / pytest after Shell abort |
 | [smoke-operator-mcp.mjs](smoke-operator-mcp.mjs) | Post-deploy smoke chain |
 | [cursor_bus_intake.mjs](cursor_bus_intake.mjs) | Phase 0 artifact — phased intake |
@@ -28,9 +28,9 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [lib/mcpOpIntakeEmit.mjs](lib/mcpOpIntakeEmit.mjs) | Intake JSON stdout + `progress_log` |
 | [lib/mcpIntakePhased.mjs](lib/mcpIntakePhased.mjs) | Phased intake, lock, `--break-lock` |
 | [lib/mcpSafeCyclePresets.mjs](lib/mcpSafeCyclePresets.mjs) | Tenant generation sequential steps |
-| [lib/mcpJobWait.mjs](lib/mcpJobWait.mjs) | `discovery.job_status` poll |
+| [lib/mcpJobWait.mjs](lib/mcpJobWait.mjs) | `discovery.job_status` poll — reads `data.job_id` / `data.status` so nested execute `steps` are not treated as the MCP batch |
 | [lib/mcpOperatorSession.mjs](lib/mcpOperatorSession.mjs) | `executeBatch` + `executeReadBatch` |
-| [lib/mcpOpTimeout.mjs](lib/mcpOpTimeout.mjs) · [lib/mcpTransportBudgets.mjs](lib/mcpTransportBudgets.mjs) | Action-aware total deadline + heavy-action budget |
+| [lib/mcpOpTimeout.mjs](lib/mcpOpTimeout.mjs) · [lib/mcpTransportBudgets.mjs](lib/mcpTransportBudgets.mjs) | Action-aware total deadline + heavy-action budget; lite ticks use probe budget for `agents.graph_health_meta` (see `mcp-op graph-health`) |
 | [lib/mcpHeavyActionsSnapshot.mjs](lib/mcpHeavyActionsSnapshot.mjs) · [lib/mcpHeavyActions.snapshot.json](lib/mcpHeavyActions.snapshot.json) | Generated SDK/8DNA heavy-action mirror (`frontend.mcp.ux.gen1`); `npm run sync:mcp-heavy-actions` |
 | [plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs](../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs) | Shared execute/read transport; safe retries, deadline abort, ambiguous write outcomes |
 | [lib/mcpBatchPlanGetCoalesce.mjs](lib/mcpBatchPlanGetCoalesce.mjs) | Adjacent anonymous exact-param `agents.plan_get` coalesce only when IDs and references are absent |
@@ -46,11 +46,11 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [mcpWgPresets.mjs](lib/mcpWgPresets.mjs) | compact plan_get / work_next SoT |
 | [mcpExecuteSequential.mjs](lib/mcpExecuteSequential.mjs) | One HTTP per step |
 | [mcpOpBatch.mjs](lib/mcpOpBatch.mjs) | runSingle / runSequential / runRead |
-| [mcpCompactSummary.mjs](lib/mcpCompactSummary.mjs) | compact + `retry_hint`; collapsed `plan_patch` vs `work_next` |
+| [mcpCompactSummary.mjs](lib/mcpCompactSummary.mjs) | compact + `retry_hint`; collapsed `plan_patch` vs `work_next`; scoped `plan_get` keeps card claim/defer/body honesty; `batch_get` keeps open/resolved/not_found + truncation; `discovery.job_status` keeps `job_id` / `status` / `queue_wait_ms` and does not treat nested execute `steps` as the MCP batch; `projects.get_projects` keeps `access_tier` / `caller_role` / counts; `projects.get_stats` keeps `users_count` / `users_count_basis`; `hosting.demo_store.status` keeps catalog parity counts |
 | [mcpWorkGraphCli.mjs](lib/mcpWorkGraphCli.mjs) | ops files; `wg-operator-close` (`heal_stuck=true`) / `wg-operator-close-many` |
 | [mcpWgBulkCli.mjs](lib/mcpWgBulkCli.mjs) | `wg-unblock` · `wg-set-status` (no JSON batch files) |
 | [mcpDiagnosticsCli.mjs](lib/mcpDiagnosticsCli.mjs) | `report-resolve` · `report-resolve-many` |
-| [mcpWgRun.mjs](lib/mcpWgRun.mjs) | CAS prefetch |
+| [mcpWgRun.mjs](lib/mcpWgRun.mjs) | CAS prefetch; `agentsListItemsFromExecute` reads collapsed `agents.list` envelopes; `attachOperatorWorkNextAgentId` stamps caller `agent_id` on `work_next` so held leases continue |
 | [mcpBusCli.mjs](lib/mcpBusCli.mjs) | reply/ask `--text-file` |
 | [mcpBusNotify.mjs](lib/mcpBusNotify.mjs) | `notify telegram|cursor-ops` → `bots.bus.send` / `bots.bus.reply` |
 
