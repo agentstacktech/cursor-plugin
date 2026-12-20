@@ -72,7 +72,10 @@ export function timeoutMsForAction(action) {
     return heavyOperatorTimeoutMs();
   }
   if (id.startsWith('diagnostics.reports.backlog')) {
-    return Math.max(20_000, 60_000);
+    return Math.max(
+      heavyOperatorTimeoutMs(),
+      Number(process.env.AGENTSTACK_MCP_BACKLOG_TIMEOUT_MS || 120_000),
+    );
   }
   if (id === 'diagnostics.report_get' || id === 'diagnostics.report_list') {
     return Math.max(20_000, 60_000);
