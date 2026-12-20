@@ -38,6 +38,25 @@ function stepData(step) {
   return stepResultData(step);
 }
 
+/** Compact stdout must print the domain message, not ``[object Object]``. */
+export function compactErrorText(value) {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object') {
+    const nested =
+      value.message ||
+      value.reason ||
+      (typeof value.error === 'string' ? value.error : value.error?.message);
+    if (typeof nested === 'string' && nested.trim()) return nested;
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+
 function pick(obj, keys) {
   const out = {};
   if (!obj || typeof obj !== 'object') return out;
@@ -1092,9 +1111,8 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
       const row = {
         ...base,
         error_code: step.error_code,
-        error:
-          (step.error_message || step.error || '').toString().slice(0, 240) ||
-          step.error,
+        error: compactErrorText(step.error_message || step.error).slice(0, 240) ||
+          compactErrorText(step.error),
       };
       if (step.error_code === 'client_timeout' && step.action) {
         row.retry_hint = `npm run mcp:exec -- --project-id 1 --compact ${step.action}`;

@@ -26,6 +26,7 @@ import {
 } from './lib/mcpOpTimeout.mjs';
 import {
   buildIntakeArtifactFields,
+  intakeBacklogDeploySkewFromView,
   intakeBacklogMetricsMissing,
   injectIntakeBacklogRepair,
   patchIntakeViewWithBacklogRepair,
@@ -508,6 +509,27 @@ test('buildIntakeArtifactFields marks missing backlog metrics without false zero
   assert.equal(fields.orphan_backlog.orphan_count, null);
   assert.equal(fields.orphan_backlog.orphan_count_source, 'missing');
   assert.equal(fields.merged_actionable.prefer, 'backlog_summary_refresh');
+});
+
+test('intakeBacklogMetricsMissing skips repair when reports hit deploy skew', () => {
+  const view = {
+    ok: false,
+    partial_success: true,
+    steps: [
+      {
+        id: 'reports',
+        action: 'diagnostics.reports.backlog_summary',
+        status: 'error',
+        error_code: 'execution_error',
+        error_message: {
+          message:
+            "stamp_backlog_open_manifest_census() got an unexpected keyword argument 'manifest_revision'",
+        },
+      },
+    ],
+  };
+  assert.equal(intakeBacklogDeploySkewFromView(view), true);
+  assert.equal(intakeBacklogMetricsMissing(view), false);
 });
 
 test('intakeBacklogMetricsMissing treats empty compact shell as missing', () => {

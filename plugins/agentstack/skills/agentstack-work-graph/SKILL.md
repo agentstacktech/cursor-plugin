@@ -66,7 +66,7 @@ Do **not** treat `partial_success` on `work_next` as a hard failure; do treat si
 
 - `agents.plan_get` with **`include_archived=true`** must **hard-fail** when blob bytes are missing (`plan_archive_page_blob_missing`) — never treat an empty task list as success.
 - Repair ladder: `agents.graph_health` / `agents.plan_cleanup_preview` (`validate_archive_blobs=sample`) → `agents.plan_patch` `drop_cold_page_ids` @ `if_match_revision` from `plan_get`.
-- **`agents.plan_restore`** is deprecated — use `agents.plan_archive_branch` (`dry_run=true` first). Catalog may return `action_deprecated` on describe/execute.
+- Restore an archived branch with `agents.plan_archive_branch` (`dry_run=true` first); repair inline body spill with `agents.plan_heal_leaf`.
 
 ## Rank-only discovery batch (REM-1118-C-02)
 

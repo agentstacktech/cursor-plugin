@@ -5,7 +5,11 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compactExecuteSummary, stepResultData } from './mcpCompactSummary.mjs';
+import {
+  compactErrorText,
+  compactExecuteSummary,
+  stepResultData,
+} from './mcpCompactSummary.mjs';
 import { pickHoistedBacklogFields } from './mcpWireHoistKeys.mjs';
 import {
   planRevisionFromIntakeResponse,
@@ -479,12 +483,40 @@ export function buildIntakeArtifactFields(view, projectId) {
   };
 }
 
+const BACKLOG_DEPLOY_SKEW_RE =
+  /stamp_backlog_open_manifest_census\(\) got an unexpected keyword argument ['']manifest_revision['']/;
+
+/** Prod substrate skew — repair fetch repeats the same execution_error. */
+export function intakeBacklogDeploySkewFromStep(step) {
+  if (!step || step?.action !== 'diagnostics.reports.backlog_summary') {
+    return false;
+  }
+  const chunks = [
+    compactErrorText(step.error_message || step.error),
+    compactErrorText(step?.result?.message),
+    compactErrorText(step?.result?.data?.message),
+    compactErrorText(step?.result?.data?.reason),
+  ];
+  return chunks.some((text) => BACKLOG_DEPLOY_SKEW_RE.test(String(text || '')));
+}
+
+export function intakeBacklogDeploySkewFromView(view) {
+  const steps = responseSteps(view);
+  const reportsStep = steps.find(
+    (s) => s?.action === 'diagnostics.reports.backlog_summary',
+  );
+  return intakeBacklogDeploySkewFromStep(reportsStep);
+}
+
 /** True when intake wire omitted backlog counts (compact batch before server hoists ship). */
 export function intakeBacklogMetricsMissing(view) {
   const steps = responseSteps(view);
   const reportsStep = steps.find(
     (s) => s?.action === 'diagnostics.reports.backlog_summary',
   );
+  if (intakeBacklogDeploySkewFromStep(reportsStep)) {
+    return false;
+  }
   // Skip-tail without reports step: orphan count unknown until repair (not a fake zero).
   if (intakeTailSkipsBacklogSummary() && !reportsStep) {
     const b = backlogFromView(view);

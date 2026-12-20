@@ -13,7 +13,7 @@ Use this skill for autonomous agents and generated application surfaces. Keep th
 |-----------|-------------------|
 | "create an agent" / "agent template" | `agents.templates_list`, `agents.template_preview`, `agents.create_from_template`, `agents.create` |
 | "run this agent" / "stop it" | `agents.run`, `agents.stop`, `agents.traces` |
-| "project plan" / "goals tree" / "task list" | `agents.plan_get`, `agents.work_next`, `agents.plan_patch`, `agents.plan_refresh_affinities`, `agents.plan_claim`, `agents.plan_execute`, `agents.ensure_agent`, `agents.orchestrate` — MCP prompt `agentstack_plan_graph`; closed loop § below; flow `UF_PLAN_GRAPH_ROUTINE` |
+| "project plan" / "goals tree" / "task list" | `agents.plan_get`, `agents.work_next`, `agents.plan_patch`, `agents.plan_preview_affinities`, `agents.plan_apply_affinities`, `agents.plan_claim`, `agents.plan_execute`, `agents.ensure_agent`, `agents.orchestrate` — MCP prompt `agentstack_plan_graph`; closed loop § below; flow `UF_PLAN_GRAPH_ROUTINE` |
 
 ### MCP batch hygiene
 
@@ -26,7 +26,7 @@ Use this skill for autonomous agents and generated application surfaces. Keep th
 
 - **`work_candidates` vs claim:** compact `agents.work_next` may return up to `candidate_count` (1–20) ranked rows; **still run `next_action` first** in autonomous mode. To take another row, `agents.plan_claim` with `node_ids` from that row’s `claim_params` (not a second queue).
 - Merge by stable node `id`; use `if_match_revision` on conflict.
-- `skill_ids` / `meta.gene_tags` = pinned; `meta.suggested_*` = hints (refresh without LLM).
+- `skill_ids` / `meta.gene_tags` = pinned; `meta.suggested_*` = hints. Preview with `agents.plan_preview_affinities`; pin selected hints with `agents.plan_apply_affinities`.
 - Runtime skills still come from playbook + `resolve_run_skills` — suggestions are not exclusive.
 - Tenant prod: `UF_PLAN_GRAPH_ROUTINE` (sandbox → diff `ecosystem.orchestrator.task_list` → promote).
 | "promote / gates / rollout" | `agents.gates`, `agents.promote`, `agents.rollout_advance` |

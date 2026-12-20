@@ -123,6 +123,34 @@ test('full mode returns raw envelope', () => {
   assert.deepEqual(compactExecuteSummary(raw, { full: true }), raw);
 });
 
+test('failed step error object prints message not [object Object]', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: false,
+      partial_success: true,
+      steps: [
+        {
+          id: 'reports',
+          action: 'diagnostics.reports.backlog_summary',
+          status: 'error',
+          error_code: 'execution_error',
+          error_message: {
+            code: 'execution_error',
+            message:
+              "stamp_backlog_open_manifest_census() got an unexpected keyword argument 'manifest_revision'",
+          },
+        },
+      ],
+    },
+    { full: false },
+  );
+  assert.equal(c.steps[0].ok, false);
+  assert.match(
+    String(c.steps[0].error),
+    /unexpected keyword argument 'manifest_revision'/,
+  );
+});
+
 test('client_timeout step includes retry_hint', () => {
   const c = compactExecuteSummary(
     {

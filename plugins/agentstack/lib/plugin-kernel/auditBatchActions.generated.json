@@ -3,9 +3,12 @@
   "actions": [
     "agents.fleet_diagnostics",
     "agents.graph_health",
+    "agents.graph_health_meta",
     "agents.list",
+    "agents.plan_compaction_preview",
     "agents.plan_get",
     "agents.plan_process_backlog",
+    "agents.plan_prune_stale_archive_refs",
     "agents.plan_reclaim_stale",
     "agents.plan_recovery_scan",
     "agents.run_get",
@@ -64,6 +67,7 @@
     "shop.products.list",
     "storage.get_quota",
     "storage.list_files",
+    "storage.upload",
     "system.ping",
     "system.version"
   ],
