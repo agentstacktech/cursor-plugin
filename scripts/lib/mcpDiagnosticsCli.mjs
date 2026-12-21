@@ -190,7 +190,12 @@ export function reportPlaneDodBatch(projectId, rawParams = {}) {
       {
         id: 'ingest_orphans',
         action: 'diagnostics.reports.ingest_orphans',
-        params: { project_id: pid, dry_run: dryRun, limit: Math.min(limit, 10) },
+        params: {
+          project_id: pid,
+          dry_run: dryRun,
+          limit: Math.min(limit, 10),
+          manifest_only: true,
+        },
       },
     ],
   };

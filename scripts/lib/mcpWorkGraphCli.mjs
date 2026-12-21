@@ -92,6 +92,9 @@ export function buildReportAbsentWgCloseOps(nodeId, evidence, { fromStatus = 'pe
       ? [{ op: 'set_meta', id: nid, key: 'gate_evidence', value: note }]
       : [];
   }
+  if (cur === 'ready') {
+    return buildOperatorCompleteOps(nid, evidence, { fromStatus: 'ready' });
+  }
   return [
     {
       op: 'set',

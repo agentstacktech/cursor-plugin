@@ -144,6 +144,7 @@ assert.equal(dod.steps.length, 4);
 assert.equal(dod.steps[0].action, 'diagnostics.reports.backlog_summary');
 assert.equal(dod.steps[2].params.target, 'resolved_wg_leaves');
 assert.equal(dod.steps[3].action, 'diagnostics.reports.ingest_orphans');
+assert.equal(dod.steps[3].params.manifest_only, true);
 
 assert.equal(isReportPlanWgNodeId('rpt-rpt_abc'), true);
 assert.equal(isReportPlanWgNodeId('wk-foo'), false);

@@ -27,8 +27,8 @@ description: Use when the user wants to publish a static site, deploy HTML or ZI
 | `service_cap_denied` on hosting | `apikeys.create` preset `user_full` or Device Code `--scope-preset=full` | Retry without widening caps |
 | `batch_semantic_anchor_required` | `mcp-execute.mjs --execution-intent direct` or `preflight.check` before `hosting.site.build` / `hosting.git.init` | Same execute without anchor |
 | `submodule_link_missing` | `hosting.git.init` project 1 `sdk` + `shared-ui`; fix `.gitmodules` — worker symlinks `vendor/` | `import_tree` full SDK per app |
-| `module_not_resolved` prod only / dev green | Recipe **`mcp_hosting_build_fail_triage_v1`** · `workspace.files.list` **`prefix=src`** · journal vs stale `*-main` tree | Patch live `/s/` or blind `target=prod` |
-| `workspace.files.list` 422 `path` | Use **`prefix=`** (e.g. `src/adapters`) — `path` is legacy, coerced server-side | Repeat list with wrong param name |
+| `module_not_resolved` prod only / dev green | Recipe **`mcp_hosting_build_fail_triage_v1`** · `hosting.workspace.files.list` **`prefix=src`** · journal vs stale `*-main` tree | Patch live `/s/` or blind `target=prod` |
+| `hosting.workspace.files.list` 422 `path` | Use **`prefix=`** (e.g. `src/adapters`) — `path` is legacy, coerced server-side | Repeat list with wrong param name |
 | `hosting.workspace.file.put` invalid `git_commit` | `git_commit=true` (default) · alias `git_auto_commit` | Omit commit when journal must update |
 | 2–4 puts in one sync execute | Allowed (`HOSTING_SYNC_MULTI_PUT_CAP=4`); not `mcp_sync_heavy_limit` | 5+ puts: split executes or `--split-hosting-puts` on `mcp-execute.mjs` |
 | `mcp_sync_heavy_limit` with `hosting.deploy_files` | One deploy_files per sync execute | Do not pair with `context.get` / generation.diff in same batch |
