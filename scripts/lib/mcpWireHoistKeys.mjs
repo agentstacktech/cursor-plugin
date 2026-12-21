@@ -12,6 +12,10 @@ export const MCP_DIAGNOSTICS_BACKLOG_HOIST_KEYS = [
   'link_rate',
   'graph_revision',
   'projection_stale',
+  'tenant_open_count',
+  'census_sot',
+  'ecosystem_open_headline',
+  'open_count_manifest_global',
 ];
 
 /**

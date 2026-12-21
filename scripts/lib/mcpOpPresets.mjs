@@ -130,6 +130,9 @@ export function platformIntakeInboxBatch(pid = 1) {
 /**
  * Plan + backlog + work_next (after inbox or skip).
  * Default intake uses one HTTP execute so the server can apply mcp_graph_prefetch / WG batch stamp.
+ *
+ * Operator heavy-batch SoT (post Phase 0): plan_get → plan_reclaim_stale dry_run=true → agents.graph_health
+ * (not plan_reclaim_stale mutate + diagnostics.consistency.scan on observe polls).
  */
 // Orphan panel: work_next expand=orphan_backlog_top3 (default intake tail wg). Skip backlog_summary
 // when orphan_count has been 0 on recent polls; full audit remains SoT when env unset.

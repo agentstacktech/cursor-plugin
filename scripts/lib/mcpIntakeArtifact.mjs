@@ -448,6 +448,13 @@ export function buildIntakeArtifactFields(view, projectId) {
         : {}),
       ...(openCount != null ? { open_count: openCount } : {}),
       ...(openCountAudited != null ? { open_count_audited: openCountAudited } : {}),
+      ...(wireBacklog?.tenant_open_count != null
+        ? { tenant_open_count: wireBacklog.tenant_open_count }
+        : {}),
+      ...(wireBacklog?.census_sot === false ? { census_sot: false } : {}),
+      ...(wireBacklog?.ecosystem_open_headline != null
+        ? { ecosystem_open_headline: wireBacklog.ecosystem_open_headline }
+        : {}),
       ...(backlog.orphan_count_work_next != null
         ? { orphan_count_work_next: backlog.orphan_count_work_next }
         : {}),
