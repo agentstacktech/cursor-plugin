@@ -37,6 +37,16 @@ See repo `docs/AGENT_PROTOCOL.md` (execute vs read). CI: `npm run audit:read-boo
 
 `agents.plan_claim` is an **exclusive lease** (`in_progress` + CAS). It exists so parallel Cursor chats do not execute the same leaf. Compact `work_next` / `mcp:intake` with `claim_allowed=false` (`rank_only`) only **lists** work — the node stays free. Claim after one full eligibility poll (`detail=full` or `include_execution_eligibility=true`) when `can_claim` is true and you will execute now. Pick your rotated `work_candidates` row, not always `[0]`. On `plan_claim_owner_conflict`, take the next candidate.
 
+## CAS / `plan_revision_conflict`
+
+When `agents.plan_claim` or `agents.plan_patch` returns **`plan_revision_conflict`** (stale `if_match_revision` / another session claimed first):
+
+1. Run **`agents.plan_get`** (same `home`, `if_match_revision` omitted or fresh from intake) — one flight per retry ladder.
+2. Retry **`npm run mcp:op -- wg-claim node_ids=…`** with the revision from that `plan_get` (`wg-claim` retries up to **4** attempts with prefetch; `wg-patch` uses the same CAS retry helper).
+3. Do not chain four `plan_get` steps in one batch unless each needs a different `node_id` slice — ingress coalesces only adjacent anonymous duplicates; batch memo reuses one graph load for read-only `plan_get` rows.
+
+Log 101700: conflict on `wk-agenttrade-frontend-qa` @ rev 3373 — refresh revision before claim, not blind retry.
+
 ## Loop
 
 1. No `project_id`: `agentstack_session_setup` only. Do not call `discovery.search`.
