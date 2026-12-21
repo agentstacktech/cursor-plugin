@@ -196,7 +196,7 @@ Multi-step project goals: prompt `agentstack_closed_loop_autonomy` · genes `cor
 | `terminal` | agents.work_next — skip terminal node; pick another leaf (completed/cancelled not claimable) |
 | `waiting_input` | agents.work_next — ask_user recovery; do not plan_claim until operator input arrives |
 | `waiting_approval` | agents.work_next — wait approval gate; agents.plan_get to inspect approval meta |
-| `decomposition_blocked` | agents.plan_propose mode=decompose_node — parent has open decomposition children |
+| `decomposition_blocked` | Claim a ready leaf under the parent (agents.plan_get node_id=<parent> detail=cards); parents with execution children are not leasable. Use agents.plan_propose mode=decompose_node only when decomposition_status needs children. |
 | `already_claimed` | agents.work_next — check in_progress lease (H11); handoff if wrong agent; plan_reclaim_stale if stale |
 | `not_executable` | kind note and catalog are memory, not work. Do not plan_claim them. Claim a task, step, or issue on the same home. |
 | `status_not_claimable` | agents.plan_get on the same home. Claim pending, ready, verifying (QA / verification lane — qa_engineer with can_verify), or in_progress when the lease expired. |

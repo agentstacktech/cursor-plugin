@@ -46,6 +46,15 @@ const _HUB_ACTIONS_JSON = join(
   'fixtures',
   'mcp_ecosystem_hub_actions.v1.json',
 );
+const _CROSS_PROJECT_READ_JSON = join(
+  _SCRIPT_DIR,
+  '..',
+  '..',
+  '..',
+  'shared',
+  'fixtures',
+  'mcp_cross_project_read_actions.v1.json',
+);
 const _DIAG_ACTIONS_JSON = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',
@@ -71,6 +80,20 @@ function loadPlatformDiagnosticsActions() {
     return new Set(Array.isArray(raw.actions) ? raw.actions : []);
   } catch {
     return new Set(['diagnostics.report_update', 'diagnostics.report_get']);
+  }
+}
+
+function loadCrossProjectReadActions() {
+  try {
+    const raw = JSON.parse(readFileSync(_CROSS_PROJECT_READ_JSON, 'utf8'));
+    return new Set(Array.isArray(raw.actions) ? raw.actions : []);
+  } catch {
+    return new Set([
+      'permissions.effective',
+      'buffs.get_effective_limits',
+      'projects.get_data',
+      'rbac.check_permission',
+    ]);
   }
 }
 
@@ -488,6 +511,7 @@ async function main() {
   const autoSplit = !process.argv.includes('--no-auto-split');
   const HUB_ACTIONS = loadEcosystemHubActions();
   const DIAG_ACTIONS = loadPlatformDiagnosticsActions();
+  const CROSS_PROJECT_READ = loadCrossProjectReadActions();
   const ECOSYSTEM_PID = 1;
 
   const splitHostingPuts = process.argv.includes('--split-hosting-puts');
@@ -506,7 +530,8 @@ async function main() {
         const allowedHub =
           HUB_ACTIONS.has(action) && sp === ECOSYSTEM_PID && ctxPid > 1;
         const allowedDiag = DIAG_ACTIONS.has(action);
-        if (allowedDiag || allowedHub) {
+        const allowedCrossRead = CROSS_PROJECT_READ.has(action);
+        if (allowedDiag || allowedHub || allowedCrossRead) {
           scopeLeak = false;
           continue;
         }
