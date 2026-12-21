@@ -176,6 +176,17 @@ Step-level batch DAG: use `dependsOn` (or `depends_on`) on each step object — 
 
 Hoist `workflow_run_id` and `observed` on the next `options` after every workflow-bound execute.
 
+### CAS claim ladder (`plan_revision_conflict`)
+
+When `agents.plan_claim` or `npm run mcp:op -- wg-claim` returns **`plan_revision_conflict`** (stale `if_match_revision`), do not retry claim with the same revision.
+
+1. One `agents.plan_get` for the same `home` / `project_id` (ingress may coalesce duplicate anonymous plan_get in one batch).
+2. Retry `plan_claim` with fresh `if_match_revision` from the plan_get body.
+
+`mcp-op wg-claim` prefetches revision and retries up to **`maxAttempts: 4`** (see `mcpWgRun.mjs`). After two conflicts in one session, poll `agents.graph_health` before a third claim.
+
+Avoid **4× independent `plan_get`** in one batch for different `node_id` scopes when a single contour suffices — batch graph reuse is stamped on `timings.batch_graph_reuse_count`.
+
 ## Archive + ingest headroom (pid=1 ops)
 
 | Step | Action |
@@ -188,7 +199,7 @@ Hoist `workflow_run_id` and `observed` on the next `options` after every workflo
 
 `plan_get include_archived=true` lists with `archive_page_errors[]` on missing blobs (after substrate deploy). Single-page `page_id` body reads stay fail-closed for `plan_archive_page_blob_missing`.
 
-Hosting sync batches: ≤5 `hosting.bucket.file.patch` per execute — `mcp-execute` auto-splits larger batches.
+Hosting sync batches: ≤5 `hosting.bucket.file.patch` per execute — `mcp-execute` auto-splits larger batches. At most **2** `hosting.bucket.grep` per sync execute; pass **`glob`** or **`prefix`** (full-bucket grep is rejected). Poll **`hosting.site.build_status`** in separate executes with backoff — do not stack identical status polls in one batch (ingress coalesces duplicates).
 
 ## Substrate gates (monorepo)
 
