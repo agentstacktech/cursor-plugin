@@ -11,6 +11,16 @@ const IDS_FILE_FLAGS = [
   { names: ['--ids-file'], assign: (b, v) => { b.idsFile = v; } },
 ];
 
+/** Parity with agents.plan_patch ``_PLAN_PATCH_MAX_OPS`` (tools_agents.py). */
+export const PLAN_PATCH_MAX_OPS = 50;
+
+export function chunkPlanPatchOps(ops, max = PLAN_PATCH_MAX_OPS) {
+  if (!Array.isArray(ops) || ops.length <= max) return [ops];
+  const chunks = [];
+  for (let i = 0; i < ops.length; i += max) chunks.push(ops.slice(i, i + max));
+  return chunks;
+}
+
 export function buildBulkSetStatusOps(nodeIds, status, { gateEvidence } = {}) {
   const st = String(status || '').trim();
   if (!st) throw new Error('status required');

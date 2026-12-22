@@ -579,6 +579,37 @@ async function main() {
         console.error('wg-patch requires --ops-file path.json or --ops \'[...]\' (or archive_ids=)');
         process.exit(2);
       }
+      const { chunkPlanPatchOps, PLAN_PATCH_MAX_OPS } = await import('./lib/mcpWgBulkCli.mjs');
+      const opChunks =
+        patchParams.ops?.length > PLAN_PATCH_MAX_OPS
+          ? chunkPlanPatchOps(patchParams.ops)
+          : null;
+      if (opChunks && opChunks.length > 1) {
+        phaseLog(
+          `wg-patch: splitting ${patchParams.ops.length} ops into ${opChunks.length} chunks (max ${PLAN_PATCH_MAX_OPS})`,
+        );
+        let lastCompact = { ok: true };
+        for (let ci = 0; ci < opChunks.length; ci += 1) {
+          const chunkParams = { ...patchParams, ops: opChunks[ci] };
+          const patchResult = await runPlanPatchBatchWithCasRetry(
+            async () =>
+              resolvePlanPatchBatch(projectId, chunkParams, `mcp-op wg-patch chunk ${ci + 1}`),
+            runSingleBatch,
+            { full, phaseLog, label: `wg-patch chunk ${ci + 1}/${opChunks.length}` },
+          );
+          lastCompact = patchResult.compact;
+          if (lastCompact?.ok === false) {
+            emitOpResult({ ...lastCompact, chunk_index: ci + 1, chunk_count: opChunks.length });
+            return;
+          }
+        }
+        emitOpResult({
+          ...lastCompact,
+          chunk_count: opChunks.length,
+          ops_total: patchParams.ops.length,
+        });
+        return;
+      }
       batch = resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-patch');
       let patchResult = await runSingleBatch(batch, { full });
       if (
