@@ -6,20 +6,17 @@ import { compactExecuteSummary } from './mcpCompactSummary.mjs';
 import { executeBatch, executeReadBatch } from './mcpOperatorSession.mjs';
 import { executeStepsSequential } from './mcpExecuteSequential.mjs';
 import { batchTimeoutMs, timeoutMsForAction } from './mcpOpTimeout.mjs';
-import { coalesceDuplicatePlanGetInBatch } from './mcpBatchPlanGetCoalesce.mjs';
 import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
 import { operatorBatchOptions } from './mcpOpPresets.mjs';
 
-/** Coalesce + semantic anchor. `executeBatch` applies the same prep — do not call both before POST. */
+/** Semantic anchor only. Server ingress coalesces duplicate plan_get reads. */
 export function prepareOperatorExecuteBatch(batch, { projectId } = {}) {
   if (projectId && Number.isFinite(projectId) && batch && !batch.context) {
     batch.context = { project_id: projectId };
   }
-  const { batch: planCoalesced, dropped: planGetDropped } =
-    coalesceDuplicatePlanGetInBatch(batch);
   return {
-    batch: ensureDirectExecutionIntent(planCoalesced),
-    planGetDropped,
+    batch: ensureDirectExecutionIntent(batch),
+    planGetDropped: 0,
   };
 }
 

@@ -69,6 +69,7 @@ export function readRecentArtifactBacklogMetrics(projectId, planRevision = 0) {
       graph_revision: rev || planRevision || wire?.graph_revision || undefined,
       cache_hit: true,
       intake_backlog_artifact_reuse: true,
+      intake_plan_skip_ok: Date.now() - polled <= 60_000,
     };
   } catch {
     return null;

@@ -705,14 +705,21 @@ export async function runTailPhase(pid, httpOpts = {}) {
   const wnParams = {};
   await attachOperatorWorkNextAgentId(pid, wnParams, 'intake');
   const tailBatch = platformIntakeTailBatch(pid, { work_next: wnParams });
+  const cachedRev = readRecentArtifactBacklogMetrics(pid);
+  if (cachedRev?.graph_revision && cachedRev.intake_plan_skip_ok) {
+    tailBatch.steps = tailBatch.steps.filter((s) => s.id !== 'plan');
+    phaseLog(
+      `intake: skip plan_get — artifact revision ${cachedRev.graph_revision} still fresh`,
+    );
+  }
   const execOpts = { maxAttempts: intakeMaxHttpAttempts(), ...httpOpts };
   const timeoutMs = intakeTailHandoffTimeoutMs();
   if (intakeTailPhasedRevisionEnabled()) {
     return runTailPhaseSequentialWithRevisionHandoff(pid, httpOpts);
   }
   if (intakeTailLegacySequentialEnabled()) {
-    phaseLog(
-      'intake: WARNING AGENTSTACK_MCP_INTAKE_TAIL_LEGACY=1 is deprecated — default single HTTP tail avoids triple graph load',
+    throw new Error(
+      'AGENTSTACK_MCP_INTAKE_TAIL_LEGACY is removed — use default mcp-op intake (single HTTP tail) or AGENTSTACK_MCP_INTAKE_TAIL_PHASED_HTTP=1',
     );
     return executeStepsSequential(tailBatch, {
       onStep: (step) => {

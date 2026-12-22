@@ -1,6 +1,8 @@
 /**
  * Conservative coalescing for adjacent anonymous agents.plan_get rows.
  * Named steps and batches with references keep their full step identity.
+ *
+ * @deprecated Server ingress coalesces plan_get — keep for regression tests only.
  */
 
 function containsStepReference(value, seen = new Set()) {

@@ -315,6 +315,42 @@ test('graph_health compact reads plan_graph.graph_limits', () => {
   assert.equal(c.summary.open_count, 7);
 });
 
+test('graph_health compact includes home and graph_revision for project home', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        home: 'project',
+        graph_revision: 3470,
+        health_ok: true,
+        finding_count: 0,
+        graph_health: { revision: 3470 },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.home, 'project');
+  assert.equal(c.summary.graph_revision, 3470);
+});
+
+test('inbox compact envelope when conversations empty but index unacked', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      data: {
+        conversations: [],
+        compact_envelope: {
+          total_unacked: 2,
+          first_message_preview: 'hello from bus',
+        },
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.total_unacked, 2);
+  assert.equal(c.summary.first_message_preview, 'hello from bus');
+});
+
 test('graph_health compact surfaces lite false-green markers', () => {
   const c = compactExecuteSummary(
     {

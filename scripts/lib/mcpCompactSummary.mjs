@@ -125,6 +125,19 @@ function batchGetSummary(data) {
 
 function inboxSummary(data) {
   if (!data || typeof data !== 'object') return { raw: true };
+  const convs = data.conversations;
+  const convEmpty = !Array.isArray(convs) || convs.length === 0;
+  const compactEnv =
+    data.compact_envelope && typeof data.compact_envelope === 'object'
+      ? data.compact_envelope
+      : null;
+  if (convEmpty && compactEnv && (compactEnv.total_unacked ?? 0) > 0) {
+    return {
+      total_unacked: compactEnv.total_unacked,
+      first_message_preview: compactEnv.first_message_preview,
+      handle: data.handle ?? data.mailbox_handle,
+    };
+  }
   if (typeof data.poll_status === 'string') {
     return {
       poll_status: data.poll_status,
@@ -323,10 +336,20 @@ function graphHealthSummary(data) {
     data.plan_graph?.limits ??
     data.graph_health?.graph_limits;
   const gh = data.graph_health && typeof data.graph_health === 'object' ? data.graph_health : {};
+  const home = data.home ?? gh.home ?? data.plan_graph?.home;
+  const graphRevision =
+    data.graph_revision ??
+    data.revision ??
+    gh.revision ??
+    limits?.revision ??
+    data.plan_graph?.revision;
   return {
     health_ok: data.health_ok,
     finding_count: data.finding_count,
-    revision: data.revision ?? gh.revision,
+    revision: data.revision ?? gh.revision ?? graphRevision,
+    home,
+    graph_revision:
+      String(home || 'project').toLowerCase() === 'project' ? graphRevision : undefined,
     ingest_ready: limits?.ingest_ready,
     bytes_estimate: limits?.bytes_estimate ?? cleanup?.bytes_estimate ?? gh.bytes_estimate,
     byte_pressure: limits?.byte_pressure ?? cleanup?.byte_pressure,
@@ -870,6 +893,13 @@ function collapsedDataSummary(data, action) {
   }
   if (data.balance !== undefined && data.wallet_id !== undefined) {
     return { kind: 'payments.get_balance', ...BY_ACTION['payments.get_balance'](data) };
+  }
+  if (
+    data.compact_envelope &&
+    typeof data.compact_envelope === 'object' &&
+    (!Array.isArray(data.conversations) || data.conversations.length === 0)
+  ) {
+    return { kind: 'bots.bus.inbox', ...inboxSummary(data) };
   }
   if (typeof data.poll_status === 'string' && Array.isArray(data.by_handle)) {
     return { kind: 'bots.bus.inbox_operator_intake', ...inboxSummary(data) };

@@ -10,7 +10,6 @@ import {
 import { ensureDirectExecutionIntent } from '../../plugins/agentstack/lib/plugin-kernel/batchSemanticAnchor.mjs';
 import { batchTimeoutMs } from './mcpOpTimeout.mjs';
 import { guardDiscoveryDescribeSteps } from './mcpStepDescribeGuard.mjs';
-import { coalesceDuplicatePlanGetInBatch } from './mcpBatchPlanGetCoalesce.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 
@@ -50,14 +49,7 @@ export async function loadOperatorSession() {
 export async function executeBatch(batch, opts = {}) {
   const { headers, baseUrl } = await loadOperatorSession();
   guardDiscoveryDescribeSteps(batch);
-  const { batch: planCoalesced, dropped: planGetDropped } =
-    coalesceDuplicatePlanGetInBatch(batch);
-  if (planGetDropped > 0 && !opts.quietPlanGetCoalesce) {
-    process.stderr.write(
-      `mcp-op: coalesced ${planGetDropped} duplicate agents.plan_get step(s) in batch\n`,
-    );
-  }
-  const anchored = ensureDirectExecutionIntent(planCoalesced);
+  const anchored = ensureDirectExecutionIntent(batch);
   const timeoutMs = opts.timeoutMs ?? batchTimeoutMs(anchored);
   const result = await postAgentstackExecute(baseUrl, headers, anchored, {
     ...opts,

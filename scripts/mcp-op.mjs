@@ -379,20 +379,79 @@ async function main() {
         }
         throw err;
       }
-      const buildClaimBatch = () =>
-        claimParams.if_match_revision !== undefined && claimParams.if_match_revision !== null
+      const buildClaimBatchFor = (params) => () =>
+        params.if_match_revision !== undefined && params.if_match_revision !== null
           ? singleActionBatch(
               'agents.plan_claim',
-              { ...claimParams, project_id: projectId },
+              { ...params, project_id: projectId },
               projectId,
               'mcp-op wg-claim',
             )
-          : wgClaimBatch(projectId, claimParams);
-      const claimResult = await runPlanPatchBatchWithCasRetry(
-        buildClaimBatch,
-        runSingleBatch,
-        { full, phaseLog, label: 'wg-claim', maxAttempts: 4 },
-      );
+          : wgClaimBatch(projectId, params);
+      const runClaim = (params, label = 'wg-claim') =>
+        runPlanPatchBatchWithCasRetry(buildClaimBatchFor(params), runSingleBatch, {
+          full,
+          phaseLog,
+          label,
+          maxAttempts: 4,
+        });
+      const claimStep = (claimResult) =>
+        claimResult.raw?.steps?.find((s) => s.id === 'claim') ??
+        claimResult.compact?.steps?.find((s) => s.id === 'claim');
+      const claimStepOk = (claimResult) => {
+        const step = claimStep(claimResult);
+        return claimResult.compact?.ok !== false && step?.ok !== false;
+      };
+      const claimIdsFromResult = (claimResult) => {
+        const step = claimStep(claimResult);
+        const claimed = step?.summary?.claimed ?? step?.result?.data?.claimed;
+        return Array.isArray(claimed) ? claimed : [];
+      };
+      if (claimParams.node_ids.length > 1) {
+        const batchResult = await runClaim(claimParams, 'wg-claim batch');
+        if (claimStepOk(batchResult)) {
+          emitOpResult(batchResult.compact, workNextOperatorHints(batchResult.compact));
+          return;
+        }
+        phaseLog(
+          'wg-claim: batch failed (terminal/capability/already_claimed) — per-node fallback',
+        );
+        const claimed = [];
+        const skipped = [];
+        for (const nid of claimParams.node_ids) {
+          const single = {
+            ...claimParams,
+            node_ids: [nid],
+            if_match_revision: undefined,
+          };
+          const one = await runClaim(single, `wg-claim ${nid}`);
+          if (claimStepOk(one)) {
+            claimed.push(...claimIdsFromResult(one));
+          } else {
+            const step = claimStep(one);
+            skipped.push({
+              node_id: nid,
+              error_code:
+                step?.error_code ??
+                (typeof step?.error === 'string' ? step.error : step?.error?.code) ??
+                one.compact?.error_code,
+            });
+          }
+        }
+        const uniqClaimed = [...new Set(claimed)];
+        emitOpResult(
+          {
+            ok: uniqClaimed.length > 0,
+            partial_success: uniqClaimed.length > 0 && skipped.length > 0,
+            claimed: uniqClaimed,
+            skipped,
+          },
+          workNextOperatorHints({ ok: uniqClaimed.length > 0 }),
+        );
+        if (!uniqClaimed.length) process.exitCode = 1;
+        return;
+      }
+      const claimResult = await runClaim(claimParams);
       emitOpResult(claimResult.compact, workNextOperatorHints(claimResult.compact));
       return;
     }

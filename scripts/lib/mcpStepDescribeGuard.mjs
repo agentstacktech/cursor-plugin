@@ -8,7 +8,19 @@ export function guardDiscoveryDescribeSteps(batch) {
     const action = String(step?.action || '').trim();
     if (action !== 'discovery.describe') continue;
     const params = step?.params && typeof step.params === 'object' ? step.params : {};
-    if (!String(params.action || '').trim()) {
+    const actionId = [
+      params.action,
+      params.tool,
+      params.tool_name,
+      params.name,
+      params.capability,
+      params.capability_id,
+      params.mcp_action,
+      params.action_id,
+    ]
+      .map((v) => String(v || '').trim())
+      .find(Boolean);
+    if (!actionId) {
       const err = new Error(
         "discovery.describe requires params.action=<canonical MCP tool id> — run discovery.list first",
       );
