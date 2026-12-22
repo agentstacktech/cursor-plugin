@@ -13,6 +13,8 @@ const ACTIONS_SKIP_DEFAULT_PROJECT_ID = new Set([
   'admin.database.schema_inventory',
   'admin.database.migration_flags',
   'admin.database.migrations_ledger',
+  'projects.create_project',
+  'projects.create_project_anonymous',
 ]);
 
 export function normalizeStepParams(projectId, rawParams, action = '') {

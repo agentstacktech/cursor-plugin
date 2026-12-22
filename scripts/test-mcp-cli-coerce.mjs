@@ -50,6 +50,10 @@ const adminRepair = normalizeStepParams(
 );
 assert.equal(adminRepair.project_id, undefined);
 
+const createProject = normalizeStepParams(1, { name: 'Demo' }, 'projects.create_project');
+assert.equal(createProject.project_id, undefined);
+assert.equal(createProject.name, 'Demo');
+
 const wn = normalizeStepParams(1, { detail: 'compact' }, 'agents.work_next');
 assert.equal(wn.rank_only, true);
 assert.equal(wn.detail, 'compact');
