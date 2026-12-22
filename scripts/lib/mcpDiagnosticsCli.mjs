@@ -93,16 +93,20 @@ export function reportResolveOpsBatch(
   const steps = [];
   if (!skipPreflight && mut[0]?.params) {
     const p = mut[0].params;
+    const actionParams = {
+      report_id: p.report_id || p.report_ids?.[0],
+      status: p.status,
+    };
+    if (p.home_project_id != null) {
+      actionParams.home_project_id = p.home_project_id;
+    }
     steps.push({
       id: 'preflight-report-resolve',
       action: 'preflight.check',
       params: {
         project_id: pid,
         action: 'diagnostics.report_update',
-        action_params: {
-          report_id: p.report_id || p.report_ids?.[0],
-          status: p.status,
-        },
+        action_params: actionParams,
       },
     });
   }
