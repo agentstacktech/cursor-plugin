@@ -641,6 +641,42 @@ test('work_next compact surfaces blocked_work and root next_actions', () => {
   assert.equal(c.summary.next_action, 'agents.create_from_template');
 });
 
+test('work_next recovery reason wins over blocked_work head (planning vs provision)', () => {
+  const c = compactExecuteSummary(
+    {
+      ok: true,
+      partial_success: true,
+      next_actions: [
+        {
+          action: 'agents.plan_propose',
+          reason: 'planning_blocked',
+          params: { project_id: 1, mode: 'decompose_node', node_id: 'ch-setup' },
+        },
+      ],
+      data: {
+        state: 'blocked',
+        reason: 'planning_blocked',
+        recovery: {
+          reason: 'planning_blocked',
+          target_node_id: 'ch-setup',
+          recommended_mode: 'decompose',
+        },
+        blocked_work: [
+          {
+            node_id: 'pl-legacy',
+            reason_code: 'provision_required',
+            blocked_reason: 'provision_required',
+          },
+        ],
+      },
+    },
+    { full: false },
+  );
+  assert.equal(c.summary.blocked_reason_code, 'planning_blocked');
+  assert.equal(c.summary.blocked_node_id, 'ch-setup');
+  assert.equal(c.summary.next_action, 'agents.plan_propose');
+});
+
 test('reconcile dry_run compact tolerates null candidate rows', () => {
   const c = compactExecuteSummary(
     {

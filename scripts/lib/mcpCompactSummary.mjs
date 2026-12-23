@@ -195,16 +195,33 @@ function workNextSummary(data) {
       : null;
   const rootNextParams =
     rootNext?.params && typeof rootNext.params === 'object' ? rootNext.params : null;
+  const recoveryRow =
+    (packet.recovery && typeof packet.recovery === 'object' && packet.recovery) ||
+    (data.recovery && typeof data.recovery === 'object' && data.recovery) ||
+    null;
+  const blockedState =
+    (data.state ?? packet.state) === 'blocked' || (data.state ?? packet.state) === 'waiting';
+  const recoveryReason =
+    recoveryRow && typeof recoveryRow.reason === 'string' ? recoveryRow.reason.trim() : '';
+  const compactReason = (data.reason ?? packet.reason ?? rootNext?.reason) || recoveryReason;
+  const recoveryTarget =
+    recoveryRow && typeof recoveryRow.target_node_id === 'string'
+      ? recoveryRow.target_node_id.trim()
+      : '';
   return {
     state: data.state ?? packet.state,
-    reason: data.reason ?? packet.reason ?? rootNext?.reason,
+    reason: compactReason,
     blocked_reason_code:
       data.blocked_reason_code ??
       packet.blocked_reason_code ??
+      (blockedState && compactReason ? compactReason : undefined) ??
       blockedHead?.reason_code ??
       blockedHead?.blocked_reason,
     blocked_node_id:
-      data.blocked_node_id ?? packet.blocked_node_id ?? blockedHead?.node_id,
+      data.blocked_node_id ??
+      packet.blocked_node_id ??
+      (recoveryTarget || undefined) ??
+      blockedHead?.node_id,
     node_id:
       data.focus_node_id ??
       packet.focus_node_id ??
