@@ -699,6 +699,14 @@ if (invokedDirectly) {
         console.error(
           `${msg}\nHint: plugin-agentstack-* needs Connect; hooks use this CLI with Device Code Bearer.`,
         );
+      } else if (
+        /discovery_search_recursion|handle_required|batch_semantic_anchor_required|source_agent_unbound|action_required|batch_semantic_anchor_conflict/i.test(
+          msg,
+        )
+      ) {
+        console.error(
+          `${msg}\nPlaybook: docs/operations/MCP_CLIENT_MISUSE_PLAYBOOK.md`,
+        );
       } else {
         console.error(msg);
       }
