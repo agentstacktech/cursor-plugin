@@ -118,8 +118,45 @@ export async function pollMcpJobUntilTerminal(jobId, opts = {}) {
     return data;
   }
 
+  const maxDelay = Math.max(
+    10_000,
+    Number(process.env.AGENTSTACK_MCP_JOB_POLL_MAX_DELAY_MS || 30_000),
+  );
+
+  function isTransientPollFailure(errOrData) {
+    const msg = String(
+      errOrData?.message || errOrData?.error || errOrData || '',
+    ).toLowerCase();
+    const code = String(errOrData?.error_code || errOrData?.status || '').toLowerCase();
+    return (
+      code === '503' ||
+      /\b503\b|\b502\b|\b504\b|server_busy|database_pool|tools\/call http 503/i.test(
+        msg,
+      )
+    );
+  }
+
   for (let i = 0; i < max; i += 1) {
-    const data = await pollOnce();
+    let data;
+    try {
+      data = await pollOnce();
+    } catch (err) {
+      if (isTransientPollFailure(err)) {
+        last = { ...last, job_id: jobId, transient_poll_error: String(err?.message || err) };
+        opts.onProgress?.(last);
+        await sleep(delayMs);
+        delayMs = Math.min(Math.round(delayMs * 1.25), maxDelay);
+        continue;
+      }
+      throw err;
+    }
+    if (isTransientPollFailure(data)) {
+      last = { ...data, job_id: jobId, transient_poll_error: data.message || data.error_code };
+      opts.onProgress?.(last);
+      await sleep(delayMs);
+      delayMs = Math.min(Math.round(delayMs * 1.25), maxDelay);
+      continue;
+    }
     last = { ...data, job_id: jobId };
     opts.onProgress?.(last);
     const status = String(data.status ?? '').toLowerCase();
@@ -131,10 +168,6 @@ export async function pollMcpJobUntilTerminal(jobId, opts = {}) {
       };
     }
     await sleep(delayMs);
-    const maxDelay = Math.max(
-      10_000,
-      Number(process.env.AGENTSTACK_MCP_JOB_POLL_MAX_DELAY_MS || 30_000),
-    );
     delayMs = Math.min(Math.round(delayMs * 1.25), maxDelay);
   }
   const resumeAction = last.poll_plane || 'discovery.job_status';
