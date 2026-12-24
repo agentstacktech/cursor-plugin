@@ -517,6 +517,29 @@ async function main() {
   const splitHostingPuts = process.argv.includes('--split-hosting-puts');
 
   if (ctxPid > 0 && Array.isArray(batch?.steps)) {
+    if (ctxPid === ECOSYSTEM_PID && !forceScope) {
+      const kcfg = batch.steps.filter(
+        (s) => s && typeof s === 'object' && String(s.action || '') === 'knowledge.config.get',
+      );
+      if (kcfg.length > 1) {
+        console.error(
+          'workflow_scope_leak: duplicate knowledge.config.get in context.project_id=1 batch — use expanded_systems_operator_read_batch SoT (one step, omit per-step project_id)',
+        );
+        process.exit(2);
+      }
+      const tenantPids = new Set();
+      for (const step of batch.steps) {
+        if (!step || typeof step !== 'object') continue;
+        const sp = Number(step.params?.project_id || 0);
+        if (sp > 1) tenantPids.add(sp);
+      }
+      if (tenantPids.size > 1) {
+        console.error(
+          `workflow_scope_leak: multiple tenant params.project_id in pid=1 batch (${[...tenantPids].join(',')}) — split or use auto-split`,
+        );
+        process.exit(2);
+      }
+    }
     let scopeLeak = false;
     for (const step of batch.steps) {
       if (!step || typeof step !== 'object') continue;

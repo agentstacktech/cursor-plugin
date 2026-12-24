@@ -16,6 +16,28 @@ export function revisionOnlyPlanGetParams(pid = 1, overrides = {}) {
   return { project_id: pid, detail: 'summary', limit: 0, ...overrides };
 }
 
+/**
+ * Operator poll handoff — plan_get step shared by intake tail and wg-loop callers.
+ * @param {number} pid
+ * @param {{ id?: string, plan?: object }} [opts]
+ */
+export function wgOperatorHandoffPlanStep(pid = 1, opts = {}) {
+  return {
+    id: opts.id || 'plan',
+    action: 'agents.plan_get',
+    params: revisionOnlyPlanGetParams(pid, opts.plan || {}),
+  };
+}
+
+/**
+ * Work-next params for operator tail (rank_only + intake_only defer reclaim).
+ * @param {number} pid
+ * @param {Record<string, unknown>} [overrides]
+ */
+export function wgOperatorHandoffWorkNextParams(pid, overrides = {}) {
+  return workNextParamsFromOperatorTail(pid, { intake_only: true, ...overrides });
+}
+
 /** Rank-only compact poll — skips fleet, eligibility index, and pid=1 orphan audit. */
 export function compactWorkNextParams(pid, overrides = {}) {
   return {

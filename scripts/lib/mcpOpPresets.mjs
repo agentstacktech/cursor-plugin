@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   compactWorkNextParams,
-  revisionOnlyPlanGetParams,
+  wgOperatorHandoffPlanStep,
   workNextParamsFromOperatorTail,
 } from './mcpWgPresets.mjs';
 
@@ -268,14 +268,12 @@ export function intakeWorkNextParams(pid) {
   return compactWorkNextParams(pid, { expand: ['orphan_backlog_top3'], ...defer });
 }
 
+/**
+ * OperatorPollProfile (intake tail) — Phase 0 WG handoff after bus poll.
+ * Pair with `wgLoopBatch` in mcpWgPresets.mjs (same work_next params via intakeWorkNextParams).
+ */
 export function platformIntakeTailBatch(pid = 1, overrides = {}) {
-  const steps = [
-    {
-      id: 'plan',
-      action: 'agents.plan_get',
-      params: revisionOnlyPlanGetParams(pid),
-    },
-  ];
+  const steps = [wgOperatorHandoffPlanStep(pid)];
   if (!intakeSkipBacklogSummary()) {
     steps.push({
       id: 'reports',
