@@ -18,7 +18,10 @@ description: Use when the user wants to publish a static site, deploy HTML or ZI
 | "deploy ZIP" / "static site" | `hosting.site.import_archive` or `hosting.site.upload_grant`; CLI `agentstack hosting deploy --zip` | `hosting.deploy_files` (no unzip), Custom S3 |
 | "rollback" / "promote release snapshot" | `hosting.release.list` → `hosting.release.promote` with **`release_uuid`** (immutable snapshot trees) | `hosting.git.promote_branch` (journal dev→prod bytes) |
 | "import folder to site" | `hosting.storage.import_folder` | Re-upload all files |
-| "project hosting status" / "host sell scale ladder" | `hosting.project.status` | Multiple REST calls |
+| "project hosting status" / "host sell scale ladder" | `hosting.project.status` — audits: `include_primary_manifest=true` + `quota_source=neurocache` (one step, not status+`hosting.bucket.files.list`) | Multiple REST calls / parallel status storm |
+| showcase / many-PID hosting audit | Cap **4** concurrent `hosting.project.status`; prefer manifest embed | 9× parallel 7s cold status |
+| `hosting.bucket.grep` in one sync read | Max **2** grep steps — coalesce params or use `prefix` | `hosting_batch_grep_cap_exceeded` |
+| `hosting.git.read_file` | Alias → `hosting.workspace.file.get` (same as `hosting.git.file.get`) | Hallucinated action id |
 | "what's next after publish" | `hosting.project.status` → `next_actions[0]` | Guessing module URLs |
 | "upgrade hosting quota" | PTC `hosting-upgrade` · Compass `hosting-upgrade` / `choose-billing-plane` · `buffs.get_effective_limits` · quota triage via `hosting.project.status` | `hosting.release.promote` (wrong plane — needs `release_uuid`, not tier limits) |
 | "git journal" / "push to dev" / "hosting git" / second bucket | prompt **`agentstack_hosting_git_journal`** · `hosting.git.init` → push `dev`/`main` → poll `hosting.site.build_status` | SSH-only bucket setup; `hosting.deploy_files` for full SPA dist |
