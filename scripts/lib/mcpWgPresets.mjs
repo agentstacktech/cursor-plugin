@@ -373,3 +373,26 @@ export function wgPlanBodyBatch(pid, nodeId, extra = {}) {
     ],
   };
 }
+
+/** Status rollup on a subtree without spill body IO (prefer over wg-body + max_depth>1). */
+export function wgPlanSubtreeSliceBatch(pid, nodeId, extra = {}) {
+  return {
+    context: { project_id: pid },
+    options: operatorBatchOptions('mcp-op wg-slice'),
+    steps: [
+      {
+        id: 'slice',
+        action: 'agents.plan_get',
+        params: {
+          project_id: pid,
+          detail: 'compact',
+          node_id: nodeId,
+          ...extra,
+          max_depth: extra.max_depth != null ? Number(extra.max_depth) : 1,
+          spill_hydrate_cap:
+            extra.spill_hydrate_cap != null ? Number(extra.spill_hydrate_cap) : 0,
+        },
+      },
+    ],
+  };
+}

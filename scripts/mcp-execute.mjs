@@ -517,6 +517,18 @@ async function main() {
   const splitHostingPuts = process.argv.includes('--split-hosting-puts');
 
   if (ctxPid > 0 && Array.isArray(batch?.steps)) {
+    const listSteps = batch.steps.filter(
+      (s) => s && typeof s === 'object' && String(s.action || '') === 'discovery.list',
+    );
+    const discoveryFanoutOk =
+      process.argv.includes('--audit-discovery-list-fanout') ||
+      String(process.env.AUDIT_DISCOVERY_LIST_FANOUT || '').trim() === '1';
+    if (listSteps.length > 5 && !discoveryFanoutOk) {
+      console.error(
+        `discovery.list fanout: ${listSteps.length} steps in one batch — prefer discovery.summary once or --audit-discovery-list-fanout for matrix fan-out.`,
+      );
+      process.exit(2);
+    }
     if (ctxPid === ECOSYSTEM_PID && !forceScope) {
       const kcfg = batch.steps.filter(
         (s) => s && typeof s === 'object' && String(s.action || '') === 'knowledge.config.get',

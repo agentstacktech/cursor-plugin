@@ -95,6 +95,7 @@ import {
   workNextWithEligibilityParams,
   wgLoopBatch,
   wgPlanBodyBatch,
+  wgPlanSubtreeSliceBatch,
   wgPlanRevisionBatch,
   wgCleanupPreviewBatch,
   wgCleanupApplyBatch,
@@ -139,6 +140,7 @@ Commands:
   report-resolve-many report_ids= or --report-ids-file + summary= (preflight → batch report_update; one MCP round trip)
   report-link           preflight.check(action=report_link_wg) → diagnostics.report_link_wg (report_id= plan_task_id=|node_id=)
   wg-body             plan_get detail=body node_id=… max_depth=0
+  wg-slice            plan_get detail=compact node_id=… max_depth=1 spill_hydrate_cap=0 (fast subtree status)
   plan-execute        agents.plan_execute (plan_execute_mode)
   repair-plan         propose+apply (mode=repair_plan|decompose_node|…) node_id=…
   profile             auth.get_profile
@@ -695,6 +697,16 @@ async function main() {
         process.exit(2);
       }
       batch = wgPlanBodyBatch(projectId, nodeId, bodyParams);
+      break;
+    }
+    case 'wg-slice': {
+      const sliceParams = paramsFromTail(projectId, tail);
+      const sliceNodeId = sliceParams.node_id;
+      if (!sliceNodeId) {
+        console.error('wg-slice requires node_id=<plan node id>');
+        process.exit(2);
+      }
+      batch = wgPlanSubtreeSliceBatch(projectId, sliceNodeId, sliceParams);
       break;
     }
     case 'profile':
