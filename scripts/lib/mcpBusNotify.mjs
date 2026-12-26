@@ -52,6 +52,7 @@ export function buildNotifyStep(channel, projectId, text, extra = {}) {
       text,
       source_agent_id: OPERATOR_SPEAKER,
       project_id: pid,
+      operator_notify_compact: true,
     };
     if (idem.length >= 8) {
       params.idempotency_key = idem;
