@@ -34,6 +34,7 @@ import {
   splitHostingPutSteps,
   splitHubTenantBatch,
 } from './lib/mcpOpBatchSplit.mjs';
+import { warnIfSerialDiscoveryList } from './lib/mcpDiscoverySerialHint.mjs';
 
 const MCP_PATH = join(homedir(), '.cursor', 'mcp.json');
 const _SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -517,6 +518,7 @@ async function main() {
   const splitHostingPuts = process.argv.includes('--split-hosting-puts');
 
   if (ctxPid > 0 && Array.isArray(batch?.steps)) {
+    warnIfSerialDiscoveryList(batch.steps);
     const listSteps = batch.steps.filter(
       (s) => s && typeof s === 'object' && String(s.action || '') === 'discovery.list',
     );
