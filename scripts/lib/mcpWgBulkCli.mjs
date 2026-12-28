@@ -28,7 +28,9 @@ export function buildBulkSetStatusOps(nodeIds, status, { gateEvidence } = {}) {
   for (const rawId of nodeIds || []) {
     const id = String(rawId || '').trim();
     if (!id) continue;
-    ops.push({ op: 'set', id, status: st });
+    if (st === 'completed') {
+      ops.push({ op: 'set_meta', id, key: 'gates_passed', value: true });
+    }
     if (gateEvidence) {
       ops.push({
         op: 'set_meta',
@@ -37,6 +39,7 @@ export function buildBulkSetStatusOps(nodeIds, status, { gateEvidence } = {}) {
         value: String(gateEvidence),
       });
     }
+    ops.push({ op: 'set', id, status: st });
   }
   if (!ops.length) throw Object.assign(new Error('no node ids'), { code: 'EARGS' });
   return ops;

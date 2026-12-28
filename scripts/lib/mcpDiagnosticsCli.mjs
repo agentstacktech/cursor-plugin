@@ -301,30 +301,14 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
     homeRaw !== undefined && String(homeRaw).trim() !== ''
       ? { home_project_id: Number(homeRaw) }
       : { project_id: pid };
-  if (capped.length === 1) {
-    return [
-      {
-        id: 'report-resolve',
-        action: 'diagnostics.report_update',
-        params: {
-          ...homeScope,
-          report_id: capped[0],
-          status,
-          summary,
-        },
-      },
-    ];
-  }
-  return [
-    {
-      id: 'report-resolve-many',
-      action: 'diagnostics.report_update',
-      params: {
-        ...homeScope,
-        report_ids: capped,
-        status,
-        summary,
-      },
+  return capped.map((reportId, index) => ({
+    id: capped.length === 1 ? 'report-resolve' : `report-resolve-${index + 1}`,
+    action: 'diagnostics.report_update',
+    params: {
+      ...homeScope,
+      report_id: reportId,
+      status,
+      summary,
     },
-  ];
+  }));
 }
