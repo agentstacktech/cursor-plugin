@@ -98,6 +98,7 @@ import {
   wgPlanBodyBatch,
   wgPlanSubtreeSliceBatch,
   wgPlanRevisionBatch,
+  revisionOnlyPlanGetParams,
   wgCleanupPreviewBatch,
   wgCleanupApplyBatch,
   wgClaimBatch,
@@ -308,9 +309,18 @@ async function main() {
       break;
     case 'plan': {
       const planParams = paramsFromTail(projectId, tail);
-      if (planParams.detail === undefined) {
-        planParams.detail = 'compact';
-        planParams.limit = planParams.limit ?? 1;
+      if (planParams.detail === undefined && planParams.projection === undefined) {
+        Object.assign(planParams, revisionOnlyPlanGetParams(projectId, planParams));
+      } else {
+        if (planParams.projection === undefined) {
+          planParams.projection = 'meta';
+        }
+        if (planParams.detail === undefined) {
+          planParams.detail = 'summary';
+        }
+        if (planParams.limit === undefined) {
+          planParams.limit = 0;
+        }
       }
       batch = singleActionBatch(
         'agents.plan_get',
