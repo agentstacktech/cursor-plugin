@@ -32,6 +32,7 @@ import { workNextOperatorHints } from './lib/mcpWorkNextOperatorHints.mjs';
 import { pollMcpJobUntilTerminal } from './lib/mcpJobWait.mjs';
 import {
   executeRawFailedWithPlanRevisionConflict,
+  extractPlanPatchRevisionAfter,
   runPlanPatchBatchWithCasRetry,
 } from './lib/mcpWgCasRetry.mjs';
 import {
@@ -650,8 +651,12 @@ async function main() {
           `wg-patch: splitting ${patchParams.ops.length} ops into ${opChunks.length} chunks (max ${PLAN_PATCH_MAX_OPS})`,
         );
         let lastCompact = { ok: true };
+        let chunkRevision = patchParams.if_match_revision;
         for (let ci = 0; ci < opChunks.length; ci += 1) {
           const chunkParams = { ...patchParams, ops: opChunks[ci] };
+          if (chunkRevision !== undefined && chunkRevision !== null) {
+            chunkParams.if_match_revision = chunkRevision;
+          }
           const patchResult = await runPlanPatchBatchWithCasRetry(
             async () =>
               resolvePlanPatchBatch(projectId, chunkParams, `mcp-op wg-patch chunk ${ci + 1}`),
@@ -663,6 +668,10 @@ async function main() {
             emitOpResult({ ...lastCompact, chunk_index: ci + 1, chunk_count: opChunks.length });
             return;
           }
+          const nextRev =
+            extractPlanPatchRevisionAfter(patchResult.compact) ??
+            extractPlanPatchRevisionAfter(patchResult.raw);
+          if (nextRev !== undefined) chunkRevision = nextRev;
         }
         emitOpResult({
           ...lastCompact,

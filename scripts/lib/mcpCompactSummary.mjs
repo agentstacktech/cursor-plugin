@@ -646,7 +646,20 @@ const BY_ACTION = {
   'agents.plan_claim': (data) =>
     pick(data, ['claimed', 'revision', 'wip_full', 'error_code', 'skipped']),
   'agents.plan_patch': (data) =>
-    pick(data, ['revision', 'content_hash', 'applied', 'ops_applied']),
+    pick(data, [
+      'revision',
+      'revision_after',
+      'new_revision',
+      'previous_revision',
+      'content_hash',
+      'applied',
+      'ops_applied',
+      'plan_patch_skipped',
+      'semantic_noop',
+      'graph_omitted',
+      'persisted',
+      'idempotent',
+    ]),
   'agents.plan_apply_proposal': (data) =>
     pick(data, ['revision', 'applied', 'proposal_id']),
   'agents.gates': (data) => {

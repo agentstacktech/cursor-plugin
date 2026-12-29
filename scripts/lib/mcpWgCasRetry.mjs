@@ -5,6 +5,32 @@
 import { extractFailedStepMeta } from './mcpOpUiOutcome.mjs';
 
 /** @param {unknown} raw */
+/** @param {unknown} compactOrRaw */
+export function extractPlanPatchRevisionAfter(compactOrRaw) {
+  const root = compactOrRaw && typeof compactOrRaw === 'object' ? compactOrRaw : {};
+  const steps = Array.isArray(root.steps) ? root.steps : [];
+  const patchStep =
+    steps.find((s) => s && (s.id === 'patch' || s.action === 'agents.plan_patch')) ||
+    steps[0] ||
+    root;
+  const summary = patchStep?.summary && typeof patchStep.summary === 'object' ? patchStep.summary : {};
+  const data =
+    patchStep?.result?.data && typeof patchStep.result.data === 'object'
+      ? patchStep.result.data
+      : patchStep?.data && typeof patchStep.data === 'object'
+        ? patchStep.data
+        : {};
+  const raw =
+    summary.revision_after ??
+    data.revision_after ??
+    summary.new_revision ??
+    data.new_revision ??
+    summary.revision ??
+    data.revision;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 export function executeRawFailedWithPlanRevisionConflict(raw) {
   const meta = extractFailedStepMeta(raw);
   const code = String(meta?.error_code || meta?.failed_step_error_code || '').trim();

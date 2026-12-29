@@ -2,8 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   executeRawFailedWithPlanRevisionConflict,
+  extractPlanPatchRevisionAfter,
   runPlanPatchBatchWithCasRetry,
 } from './mcpWgCasRetry.mjs';
+
+test('extractPlanPatchRevisionAfter reads revision_after', () => {
+  assert.equal(
+    extractPlanPatchRevisionAfter({
+      steps: [{ id: 'patch', summary: { revision_after: 4512, persisted: false } }],
+    }),
+    4512,
+  );
+});
 
 test('executeRawFailedWithPlanRevisionConflict detects code', () => {
   assert.equal(
