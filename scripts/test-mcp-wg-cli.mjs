@@ -30,6 +30,10 @@ import {
   reconcileWgCandidateNodeIds,
   reportPlaneDodBatch,
 } from './lib/mcpDiagnosticsCli.mjs';
+import {
+  planClaimReceiptOk,
+  reconcileClaimReceiptPersist,
+} from './lib/mcpClaimPersistGate.mjs';
 
 assert.equal(wgLoopSteps(1).length, 2);
 const claimBatch = wgClaimBatch(1, { node_ids: ['n1'], agent_id: 'a1' });
@@ -154,6 +158,35 @@ assert.equal(waived.some((o) => o.key === 'completion_waived'), true);
 assert.deepEqual(
   reconcileWgCandidateNodeIds({ candidates: [{ node_id: 'rpt-rpt_a' }], count: 1 }),
   ['rpt-rpt_a'],
+);
+
+const dishonest = reconcileClaimReceiptPersist({
+  claimed: ['n1'],
+  ok: true,
+  previous_revision: 4596,
+  new_revision: 4596,
+  task_list: { ecosystem_slice_busy: true, retry_after_ms: 2000 },
+});
+assert.equal(dishonest.claimed?.length, 0);
+assert.equal(dishonest.error_code, 'ecosystem_slice_busy');
+assert.equal(
+  planClaimReceiptOk({
+    claimed: ['n1'],
+    ok: true,
+    previous_revision: 1,
+    new_revision: 2,
+  }),
+  true,
+);
+assert.equal(
+  planClaimReceiptOk({
+    claimed: ['n1'],
+    ok: true,
+    previous_revision: 4596,
+    new_revision: 4596,
+    task_list: { ecosystem_slice_busy: true },
+  }),
+  false,
 );
 
 console.log('✔ work graph CLI presets + revision parse');

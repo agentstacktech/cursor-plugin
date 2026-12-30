@@ -643,8 +643,21 @@ const BY_ACTION = {
     }
     return out;
   },
-  'agents.plan_claim': (data) =>
-    pick(data, ['claimed', 'revision', 'wip_full', 'error_code', 'skipped']),
+  'agents.plan_claim': (data) => {
+    if (!data || typeof data !== 'object') return { raw: true };
+    return pick(data, [
+      'claimed',
+      'revision',
+      'new_revision',
+      'previous_revision',
+      'wip_full',
+      'error_code',
+      'blocked_reason',
+      'ecosystem_slice_busy',
+      'retry_after_ms',
+      'skipped',
+    ]);
+  },
   'agents.plan_patch': (data) =>
     pick(data, [
       'revision',

@@ -51,10 +51,33 @@ export async function executeBatch(batch, opts = {}) {
   guardDiscoveryDescribeSteps(batch);
   const anchored = ensureDirectExecutionIntent(batch);
   const timeoutMs = opts.timeoutMs ?? batchTimeoutMs(anchored);
-  const result = await postAgentstackExecute(baseUrl, headers, anchored, {
-    ...opts,
-    timeoutMs,
-  });
+
+  const runOnce = async (b) => {
+    const body = ensureDirectExecutionIntent(b);
+    const t = opts.timeoutMs ?? batchTimeoutMs(body);
+    return postAgentstackExecute(baseUrl, headers, body, {
+      ...opts,
+      timeoutMs: t,
+    });
+  };
+
+  let result = await runOnce(anchored);
+  if (
+    Array.isArray(anchored?.steps) &&
+    anchored.steps.length === 1 &&
+    !opts._skipOperatorSliceRetry
+  ) {
+    const { normalizeSingleExecuteEnvelope } = await import('./mcpNormalizeWire.mjs');
+    const { maybeRetryEcosystemSliceBusy } = await import('./mcpExecuteStepRetry.mjs');
+    let normalized = normalizeSingleExecuteEnvelope(result);
+    normalized = await maybeRetryEcosystemSliceBusy(
+      normalized,
+      anchored,
+      async (b, o) => normalizeSingleExecuteEnvelope(await runOnce(b)),
+      { timeoutMs },
+    );
+    result = normalized;
+  }
   const steps = anchored?.steps;
   if (result && typeof result === 'object' && Array.isArray(steps) && steps.length === 1) {
     const step = steps[0];

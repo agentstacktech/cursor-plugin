@@ -49,6 +49,11 @@ import { readFile } from 'node:fs/promises';
 import { operatorBatchOptions, stepFromCliTokens } from './lib/mcpOpPresets.mjs';
 import { busActionParamsFromTail, resolveBusText, peelBusTextFlags } from './lib/mcpBusCli.mjs';
 import {
+  planClaimDataFromStep,
+  planClaimReceiptOk,
+  reconcileClaimReceiptPersist,
+} from './lib/mcpClaimPersistGate.mjs';
+import {
   buildNotifyStep,
   normalizeNotifyChannel,
 } from './lib/mcpBusNotify.mjs';
@@ -413,11 +418,13 @@ async function main() {
         claimResult.compact?.steps?.find((s) => s.id === 'claim');
       const claimStepOk = (claimResult) => {
         const step = claimStep(claimResult);
-        return claimResult.compact?.ok !== false && step?.ok !== false;
+        if (claimResult.compact?.ok === false || step?.ok === false) return false;
+        return planClaimReceiptOk(planClaimDataFromStep(step));
       };
       const claimIdsFromResult = (claimResult) => {
         const step = claimStep(claimResult);
-        const claimed = step?.summary?.claimed ?? step?.result?.data?.claimed;
+        const data = reconcileClaimReceiptPersist(planClaimDataFromStep(step));
+        const claimed = data?.claimed;
         return Array.isArray(claimed) ? claimed : [];
       };
       if (claimParams.node_ids.length > 1) {
@@ -465,6 +472,9 @@ async function main() {
         return;
       }
       const claimResult = await runClaim(claimParams);
+      if (!claimStepOk(claimResult)) {
+        process.exitCode = 1;
+      }
       emitOpResult(claimResult.compact, workNextOperatorHints(claimResult.compact));
       return;
     }

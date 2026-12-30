@@ -44,3 +44,105 @@ export async function maybeRetryRegistryWarmingStep(part, retryFn) {
   await sleep(registryWarmingDelayMs(step, part));
   return retryFn();
 }
+
+const _SLICE_BUSY_ACTIONS = new Set([
+  'agents.plan_reclaim_stale',
+  'agents.plan_patch',
+  'agents.plan_claim',
+  'agents.plan_cleanup_apply',
+  'agents.plan_heal_leaf',
+  'agents.plan_storage_registry_compact',
+]);
+
+export function sliceBusyDelayMs(step, envelope) {
+  return registryWarmingDelayMs(step, envelope);
+}
+
+export function isEcosystemSliceBusyEnvelope(envelope) {
+  const top = String(
+    envelope?.error_code ||
+      envelope?.data?.error_code ||
+      envelope?.failed_step_error_code ||
+      '',
+  ).trim();
+  if (top === 'ecosystem_slice_busy') return true;
+  const steps = responseSteps(envelope);
+  if (steps.length === 1 && stepErrorCode(steps[0], envelope) === 'ecosystem_slice_busy') {
+    return true;
+  }
+  for (const step of steps) {
+    if (String(step?.action || '').trim() !== 'agents.plan_claim') continue;
+    const data = step?.result?.data;
+    if (data && typeof data === 'object') {
+      const tl = data.task_list;
+      if (
+        data.ecosystem_slice_busy ||
+        (tl && typeof tl === 'object' && tl.ecosystem_slice_busy)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function isPostgresTransientEnvelope(envelope) {
+  const top = String(
+    envelope?.error_code ||
+      envelope?.data?.error_code ||
+      envelope?.failed_step_error_code ||
+      '',
+  ).trim();
+  if (top === 'db_unavailable') return true;
+  const steps = responseSteps(envelope);
+  if (steps.length === 1 && stepErrorCode(steps[0], envelope) === 'db_unavailable') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Retry pid=1 ecosystem slice writes when another operator holds the mutex.
+ * @param {object} envelope — normalized execute response
+ * @param {object} batch — same batch to replay (idempotent reclaim/patch)
+ * @param {(batch: object, opts: object) => Promise<object>} executeFn
+ * @param {{ timeoutMs?: number, maxAttempts?: number, actions?: string[] }} opts
+ */
+export async function maybeRetryEcosystemSliceBusy(envelope, batch, executeFn, opts = {}) {
+  const action = String(batch?.steps?.[0]?.action || '').trim();
+  const allow = opts.actions ?? _SLICE_BUSY_ACTIONS;
+  const allowed = allow instanceof Set ? allow : new Set(allow);
+  if (!allowed.has(action)) return envelope;
+
+  const maxAttempts = Math.min(Math.max(Number(opts.maxAttempts) || 12, 1), 24);
+  let current = envelope;
+  let attempt = 0;
+  let step = responseSteps(current)[0];
+
+  const pgBackoffMs = Math.min(Math.max(Number(opts.postgresBackoffMs) || 8000, 2000), 45_000);
+
+  while (attempt < maxAttempts) {
+    const sliceBusy = isEcosystemSliceBusyEnvelope(current);
+    const pgTransient =
+      opts.retryPostgresTransient !== false &&
+      isPostgresTransientEnvelope(current) &&
+      allowed.has(action);
+    if (!sliceBusy && !pgTransient) break;
+
+    const delay = sliceBusy
+      ? sliceBusyDelayMs(step, current)
+      : pgBackoffMs;
+    await sleep(delay);
+    attempt += 1;
+    if (process.env.AGENTSTACK_MCP_OP_VERBOSE !== '0') {
+      const reason = sliceBusy ? 'ecosystem_slice_busy' : 'db_unavailable';
+      console.error(
+        `[mcp-execute] ${reason} (${action}) retry ${attempt}/${maxAttempts} after ${delay}ms`,
+      );
+    }
+    current = await executeFn(batch, { timeoutMs: opts.timeoutMs });
+    const stepsNow = responseSteps(current);
+    if (stepsNow[0]) step = stepsNow[0];
+  }
+  return current;
+}

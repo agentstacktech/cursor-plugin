@@ -35,6 +35,7 @@ Scripts under this folder POST `agentstack.execute` / `agentstack.read` to `http
 | [lib/mcpOpTimeout.mjs](lib/mcpOpTimeout.mjs) · [lib/mcpTransportBudgets.mjs](lib/mcpTransportBudgets.mjs) | Action-aware total deadline + heavy-action budget; lite ticks use probe budget for `agents.graph_health_meta` (see `mcp-op graph-health`) |
 | [lib/mcpHeavyActionsSnapshot.mjs](lib/mcpHeavyActionsSnapshot.mjs) · [lib/mcpHeavyActions.snapshot.json](lib/mcpHeavyActions.snapshot.json) | Generated SDK/8DNA heavy-action mirror (`frontend.mcp.ux.gen1`); `npm run sync:mcp-heavy-actions` |
 | [plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs](../plugins/agentstack/lib/plugin-kernel/mcpExecuteHttp.mjs) | Shared execute/read transport; safe retries, deadline abort, ambiguous write outcomes |
+| [lib/mcpClaimPersistGate.mjs](lib/mcpClaimPersistGate.mjs) | Operator-side `reconcileClaimReceiptPersist` (parity `claim_persist_gate.py`) — `wg-claim` + slice-busy retry |
 | [lib/mcpBatchPlanGetCoalesce.mjs](lib/mcpBatchPlanGetCoalesce.mjs) | Adjacent anonymous exact-param `agents.plan_get` coalesce only when IDs and references are absent |
 | [lib/mcpBatchResume.mjs](lib/mcpBatchResume.mjs) | Partial batch resume |
 | [lib/mcpRepairPlan.mjs](lib/mcpRepairPlan.mjs) | repair_plan CAS |

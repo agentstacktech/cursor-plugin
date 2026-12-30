@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { isEcosystemSliceBusyEnvelope } from './lib/mcpExecuteStepRetry.mjs';
+import {
+  claimPatchPersistGate,
+  reconcileClaimReceiptPersist,
+} from './lib/mcpClaimPersistGate.mjs';
+
+assert.equal(
+  claimPatchPersistGate({ ecosystem_slice_busy: true, retry_after_ms: 1500 }, 10, 10)?.error_code,
+  'ecosystem_slice_busy',
+);
+assert.equal(claimPatchPersistGate({ new_revision: 11 }, 10, 11), null);
+
+const cleaned = reconcileClaimReceiptPersist({
+  claimed: ['pl-070841'],
+  claim_count: 1,
+  ok: true,
+  previous_revision: 4596,
+  new_revision: 4596,
+  task_list: { ecosystem_slice_busy: true, persist_ms: 8000 },
+});
+assert.deepEqual(cleaned.claimed, []);
+assert.equal(cleaned.ok, false);
+
+assert.equal(
+  isEcosystemSliceBusyEnvelope({
+    ok: true,
+    steps: [
+      {
+        action: 'agents.plan_claim',
+        result: { data: { claimed: ['x'], task_list: { ecosystem_slice_busy: true } } },
+      },
+    ],
+  }),
+  true,
+);
+
+console.log('✔ mcp claim persist gate + slice busy detection');
