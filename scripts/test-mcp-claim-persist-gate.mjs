@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { isEcosystemSliceBusyEnvelope } from './lib/mcpExecuteStepRetry.mjs';
+import {
+  isEcosystemSliceBusyEnvelope,
+  isPostgresMutationPausedEnvelope,
+} from './lib/mcpExecuteStepRetry.mjs';
 import {
   claimPatchPersistGate,
   reconcileClaimReceiptPersist,
@@ -34,6 +37,25 @@ assert.equal(
     ],
   }),
   true,
+);
+
+assert.equal(
+  isPostgresMutationPausedEnvelope({
+    ok: false,
+    error_code: 'db_unavailable',
+    error: 'Postgres recovery — batch mutation paused',
+    retryable: false,
+  }),
+  true,
+);
+assert.equal(
+  isPostgresMutationPausedEnvelope({
+    ok: false,
+    error_code: 'db_unavailable',
+    retryable: true,
+    retry_after_ms: 2000,
+  }),
+  false,
 );
 
 console.log('✔ mcp claim persist gate + slice busy detection');

@@ -53,6 +53,8 @@ import {
   planClaimReceiptOk,
   reconcileClaimReceiptPersist,
 } from './lib/mcpClaimPersistGate.mjs';
+import { isPostgresMutationPausedEnvelope } from './lib/mcpExecuteStepRetry.mjs';
+import { normalizeSingleExecuteEnvelope } from './lib/mcpNormalizeWire.mjs';
 import {
   buildNotifyStep,
   normalizeNotifyChannel,
@@ -412,6 +414,8 @@ async function main() {
           phaseLog,
           label,
           maxAttempts: 4,
+          sliceBusyMaxAttempts: 5,
+          postgresBackoffMs: 3500,
         });
       const claimStep = (claimResult) =>
         claimResult.raw?.steps?.find((s) => s.id === 'claim') ??
@@ -438,13 +442,27 @@ async function main() {
         );
         const claimed = [];
         const skipped = [];
+        let pgRecoveryPaused = false;
         for (const nid of claimParams.node_ids) {
+          if (pgRecoveryPaused) {
+            skipped.push({ node_id: nid, error_code: 'db_unavailable' });
+            continue;
+          }
           const single = {
             ...claimParams,
             node_ids: [nid],
             if_match_revision: undefined,
           };
           const one = await runClaim(single, `wg-claim ${nid}`);
+          if (
+            !claimStepOk(one) &&
+            isPostgresMutationPausedEnvelope(
+              normalizeSingleExecuteEnvelope(one.raw ?? one.compact ?? {}),
+            )
+          ) {
+            pgRecoveryPaused = true;
+            phaseLog('wg-claim: Postgres recovery paused mutations — skip remaining node_ids');
+          }
           if (claimStepOk(one)) {
             claimed.push(...claimIdsFromResult(one));
           } else {

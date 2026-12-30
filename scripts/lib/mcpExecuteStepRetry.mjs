@@ -86,6 +86,23 @@ export function isEcosystemSliceBusyEnvelope(envelope) {
   return false;
 }
 
+export function isOperatorMutationTimeoutEnvelope(envelope) {
+  const top = String(
+    envelope?.error_code ||
+      envelope?.data?.error_code ||
+      envelope?.failed_step_error_code ||
+      '',
+  ).trim();
+  if (top !== 'execution_error') return false;
+  const msg = String(
+    envelope?.message ||
+      envelope?.error?.message ||
+      envelope?.data?.reason ||
+      '',
+  ).toLowerCase();
+  return msg.includes('timeouterror') || msg.includes('timeout');
+}
+
 export function isPostgresTransientEnvelope(envelope) {
   const top = String(
     envelope?.error_code ||
@@ -98,6 +115,27 @@ export function isPostgresTransientEnvelope(envelope) {
   if (steps.length === 1 && stepErrorCode(steps[0], envelope) === 'db_unavailable') {
     return true;
   }
+  return false;
+}
+
+/** PG recovery window — retrying plan_claim/reconcile wastes minutes per node. */
+export function isPostgresMutationPausedEnvelope(envelope) {
+  if (!isPostgresTransientEnvelope(envelope)) return false;
+  if (envelope?.retryable === false) return true;
+  const data = envelope?.data;
+  if (data && typeof data === 'object' && data.retryable === false) return true;
+  const blob = [
+    envelope?.error,
+    envelope?.message,
+    data?.error,
+    data?.message,
+  ]
+    .map((x) => String(x || '').toLowerCase())
+    .join(' ');
+  if (blob.includes('batch mutation paused') || blob.includes('recovery —')) return true;
+  const step = responseSteps(envelope)[0];
+  const stepData = step?.result?.data;
+  if (stepData && typeof stepData === 'object' && stepData.retryable === false) return true;
   return false;
 }
 
@@ -123,19 +161,31 @@ export async function maybeRetryEcosystemSliceBusy(envelope, batch, executeFn, o
 
   while (attempt < maxAttempts) {
     const sliceBusy = isEcosystemSliceBusyEnvelope(current);
+    const pgPaused = isPostgresMutationPausedEnvelope(current);
     const pgTransient =
+      !pgPaused &&
       opts.retryPostgresTransient !== false &&
       isPostgresTransientEnvelope(current) &&
       allowed.has(action);
-    if (!sliceBusy && !pgTransient) break;
+    const opTimeout =
+      opts.retryOperatorTimeout !== false &&
+      isOperatorMutationTimeoutEnvelope(current) &&
+      allowed.has(action);
+    if (!sliceBusy && !pgTransient && !opTimeout) break;
 
     const delay = sliceBusy
       ? sliceBusyDelayMs(step, current)
-      : pgBackoffMs;
+      : opTimeout
+        ? Math.min(pgBackoffMs, 5000)
+        : pgBackoffMs;
     await sleep(delay);
     attempt += 1;
     if (process.env.AGENTSTACK_MCP_OP_VERBOSE !== '0') {
-      const reason = sliceBusy ? 'ecosystem_slice_busy' : 'db_unavailable';
+      const reason = sliceBusy
+        ? 'ecosystem_slice_busy'
+        : opTimeout
+          ? 'execution_timeout'
+          : 'db_unavailable';
       console.error(
         `[mcp-execute] ${reason} (${action}) retry ${attempt}/${maxAttempts} after ${delay}ms`,
       );
