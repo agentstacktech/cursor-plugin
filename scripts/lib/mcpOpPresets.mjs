@@ -271,6 +271,8 @@ export function intakeWorkNextParams(pid) {
 /**
  * OperatorPollProfile (intake tail) — Phase 0 WG handoff after bus poll.
  * Pair with `wgLoopBatch` in mcpWgPresets.mjs (same work_next params via intakeWorkNextParams).
+ * Intake does **not** batch `discovery.search` — use `agents.work_next` / `discovery.summary`
+ * and docs_nav for routing (go-085520 read cap = 1 search per batch on IDE reads).
  */
 export function platformIntakeTailBatch(pid = 1, overrides = {}) {
   const steps = [wgOperatorHandoffPlanStep(pid)];

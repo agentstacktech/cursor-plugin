@@ -33,6 +33,14 @@ export async function loadPlanPatchOps({ opsFile, opsInline }) {
   throw new Error('plan patch ops must be a JSON array or { "ops": [...] }');
 }
 
+/** Platform pid=1 orchestrator graph lives on ``home=project`` (not ``project_self``). */
+export function defaultPlatformWorkGraphHome(projectId, explicitHome) {
+  if (explicitHome !== undefined && explicitHome !== null && String(explicitHome).trim()) {
+    return String(explicitHome).trim();
+  }
+  return Number(projectId) === 1 ? 'project' : explicitHome;
+}
+
 export function parseNodeIdsParam(params) {
   const raw = params.node_ids;
   if (Array.isArray(raw)) return raw.map(String);
@@ -49,6 +57,7 @@ export function parseNodeIdsParam(params) {
 export async function planPatchParamsFromTail(projectId, tail) {
   const { rest, opsFile, opsInline } = peelPlanPatchFlags(tail);
   const params = paramsFromTail(projectId, rest);
+  params.home = defaultPlatformWorkGraphHome(projectId, params.home);
   const ops = await loadPlanPatchOps({ opsFile, opsInline });
   if (ops) params.ops = ops;
   return params;
@@ -67,6 +76,7 @@ export function planClaimParamsFromTail(projectId, tail) {
   }
   delete params.hydrate_eligibility;
   delete params.hydrateEligibility;
+  params.home = defaultPlatformWorkGraphHome(projectId, params.home);
   return params;
 }
 

@@ -3,6 +3,12 @@
  */
 
 import { extractFailedStepMeta } from './mcpOpUiOutcome.mjs';
+import {
+  isEcosystemSliceBusyEnvelope,
+  isPostgresTransientEnvelope,
+  maybeRetryEcosystemSliceBusy,
+} from './mcpExecuteStepRetry.mjs';
+import { normalizeSingleExecuteEnvelope } from './mcpNormalizeWire.mjs';
 
 /** @param {unknown} raw */
 /** @param {unknown} compactOrRaw */
@@ -45,9 +51,22 @@ export function executeRawFailedWithPlanRevisionConflict(raw) {
  * @param {(batch: object, opts: { full?: boolean }) => Promise<{ compact: object, raw: unknown }>} runSingleBatch
  * @param {{ full?: boolean, phaseLog?: (msg: string) => void, label?: string }} opts
  */
+function batchFailedWithSliceOrPg(compact, raw) {
+  const norm = normalizeSingleExecuteEnvelope(
+    raw && typeof raw === 'object' ? raw : compact && typeof compact === 'object' ? compact : {},
+  );
+  return isEcosystemSliceBusyEnvelope(norm) || isPostgresTransientEnvelope(norm);
+}
+
 export async function runPlanPatchBatchWithCasRetry(buildBatch, runSingleBatch, opts = {}) {
-  const { full, phaseLog = () => {}, label = 'plan_patch', maxAttempts = 3, retryDelayMs = 1200 } =
-    opts;
+  const {
+    full,
+    phaseLog = () => {},
+    label = 'plan_patch',
+    maxAttempts = 3,
+    retryDelayMs = 1200,
+    sliceBusyMaxAttempts = 10,
+  } = opts;
   let result = await runSingleBatch(await buildBatch(), { full });
   let attempt = 1;
   while (
@@ -61,6 +80,21 @@ export async function runPlanPatchBatchWithCasRetry(buildBatch, runSingleBatch, 
     await new Promise((r) => setTimeout(r, retryDelayMs));
     attempt += 1;
     result = await runSingleBatch(await buildBatch(), { full });
+  }
+  if (result.compact?.ok === false && batchFailedWithSliceOrPg(result.compact, result.raw)) {
+    const batch = await buildBatch();
+    const retried = await maybeRetryEcosystemSliceBusy(
+      normalizeSingleExecuteEnvelope(result.raw ?? result.compact ?? {}),
+      batch,
+      async (b) => {
+        const next = await runSingleBatch(b, { full });
+        return normalizeSingleExecuteEnvelope(next.raw ?? next.compact ?? {});
+      },
+      { maxAttempts: sliceBusyMaxAttempts },
+    );
+    if (!isEcosystemSliceBusyEnvelope(retried) && !isPostgresTransientEnvelope(retried)) {
+      result = { compact: retried, raw: retried };
+    }
   }
   return result;
 }

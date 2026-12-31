@@ -5,6 +5,7 @@
  */
 
 import { operatorBatchOptions } from './mcpOpPresets.mjs';
+import { defaultPlatformWorkGraphHome } from './mcpWorkGraphCli.mjs';
 
 /** Shared compact poll params (wg-loop prefetch graph + work-next handoff). */
 export function compactPlanGetParams(pid, overrides = {}) {
@@ -13,7 +14,14 @@ export function compactPlanGetParams(pid, overrides = {}) {
 
 /** Revision CAS only — intake tail / wg-revision (contour summary strip, no graph hydrate). */
 export function revisionOnlyPlanGetParams(pid = 1, overrides = {}) {
-  return { project_id: pid, detail: 'summary', limit: 0, ...overrides };
+  const home = defaultPlatformWorkGraphHome(pid, overrides.home);
+  return {
+    project_id: pid,
+    detail: 'summary',
+    limit: 0,
+    ...overrides,
+    ...(home ? { home } : {}),
+  };
 }
 
 /**
@@ -40,11 +48,13 @@ export function wgOperatorHandoffWorkNextParams(pid, overrides = {}) {
 
 /** Rank-only compact poll — skips fleet, eligibility index, and pid=1 orphan audit. */
 export function compactWorkNextParams(pid, overrides = {}) {
+  const home = defaultPlatformWorkGraphHome(pid, overrides.home);
   return {
     project_id: pid,
     detail: 'compact',
     rank_only: true,
     ...overrides,
+    ...(home ? { home } : {}),
   };
 }
 
@@ -73,12 +83,14 @@ export function workNextParamsFromOperatorTail(pid, overrides = {}) {
 
 /** Full hydrate + fleet eligibility (not rank_only — INC-155654-01 / LIR-32). */
 export function workNextWithEligibilityParams(pid, overrides = {}) {
+  const home = defaultPlatformWorkGraphHome(pid, overrides.home);
   const base = {
     project_id: pid,
     detail: 'full',
     include_execution_eligibility: true,
     claim: false,
     repair: false,
+    ...(home ? { home } : {}),
   };
   const o = { ...overrides };
   delete o.rank_only;
