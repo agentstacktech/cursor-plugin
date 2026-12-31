@@ -142,16 +142,25 @@ export function buildOperatorCompleteOps(nodeId, evidence, { fromStatus = 'ready
     }
     return ops;
   }
-  if (cur === 'ready' || cur === 'pending' || cur === 'blocked') {
+  if (cur === 'waiting_external') {
+    ops.push({ op: 'set', id: nid, status: 'ready' });
+  }
+  const afterWarmup = cur === 'waiting_external' ? 'ready' : cur;
+  if (
+    afterWarmup === 'ready' ||
+    afterWarmup === 'pending' ||
+    afterWarmup === 'blocked'
+  ) {
     ops.push({ op: 'set', id: nid, status: 'in_progress' });
   }
-  if (cur !== 'verifying' && cur !== 'completed') {
+  const gateFrom = afterWarmup;
+  if (gateFrom !== 'verifying' && gateFrom !== 'completed') {
     ops.push(
       { op: 'set_meta', id: nid, key: 'gates_passed', value: true },
       { op: 'set_meta', id: nid, key: 'gate_evidence', value: note },
       { op: 'set', id: nid, status: 'verifying' },
     );
-  } else if (cur === 'verifying') {
+  } else if (gateFrom === 'verifying') {
     ops.push(
       { op: 'set_meta', id: nid, key: 'gates_passed', value: true },
       { op: 'set_meta', id: nid, key: 'gate_evidence', value: note },

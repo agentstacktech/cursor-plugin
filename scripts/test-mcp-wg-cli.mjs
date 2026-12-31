@@ -127,6 +127,12 @@ const verifyingOps = buildOperatorCompleteOps('n1', 'ev', { fromStatus: 'verifyi
 assert.ok(!verifyingOps.some((o) => o.status === 'in_progress'));
 assert.equal(verifyingOps.at(-1).status, 'completed');
 
+const externalOps = buildOperatorCompleteOps('pl-prod-verify', 'deploy ok', {
+  fromStatus: 'waiting_external',
+});
+assert.equal(externalOps[0].status, 'ready');
+assert.equal(externalOps.at(-1).status, 'completed');
+
 assert.equal(
   nodeStatusFromPlanGetData({ nodes: { n1: { status: 'in_progress' } } }, 'n1'),
   'in_progress',
