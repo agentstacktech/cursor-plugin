@@ -453,6 +453,9 @@ export function buildIntakeArtifactFields(view, projectId) {
         ? { tenant_open_count: wireBacklog.tenant_open_count }
         : {}),
       ...(wireBacklog?.census_sot === false ? { census_sot: false } : {}),
+      ...(wireBacklog?.open_count_manifest_global != null
+        ? { open_count_manifest_global: wireBacklog.open_count_manifest_global }
+        : {}),
       ...(wireBacklog?.ecosystem_open_headline != null
         ? { ecosystem_open_headline: wireBacklog.ecosystem_open_headline }
         : {}),
@@ -540,6 +543,8 @@ export function intakeBacklogMetricsMissing(view) {
   }
   if (reportsStep && pickHoistedBacklogFields(reportsStep).orphan_count !== undefined) {
     const payload = stepResultData(reportsStep);
+  const plane = payload?.open_count_plane;
+    if (plane && typeof plane === 'object' && plane.reports != null) return false;
     const open =
       pickHoistedBacklogFields(reportsStep).open_count ?? payload?.open_count;
     if (open != null) return false;

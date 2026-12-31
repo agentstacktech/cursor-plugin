@@ -146,6 +146,72 @@ export function isPostgresMutationPausedEnvelope(envelope) {
  * @param {(batch: object, opts: object) => Promise<object>} executeFn
  * @param {{ timeoutMs?: number, maxAttempts?: number, actions?: string[] }} opts
  */
+const _INGEST_ORPHANS_ACTION = 'diagnostics.reports.ingest_orphans';
+const _INGEST_PLAN_CONFLICT_CODES = new Set([
+  'plan_archive_conflict',
+  'plan_revision_conflict',
+]);
+
+export function isIngestOrphansPlanConflictEnvelope(envelope, batch) {
+  const steps = responseSteps(envelope);
+  const step = steps[0];
+  const action = String(
+    batch?.steps?.[0]?.action ||
+      envelope?._operator_step_action ||
+      step?.action ||
+      '',
+  ).trim();
+  if (action !== _INGEST_ORPHANS_ACTION) return false;
+  const code = String(
+    stepErrorCode(step, envelope) ||
+      envelope?.error_code ||
+      envelope?.failed_step_error_code ||
+      envelope?.data?.error_code ||
+      '',
+  ).trim();
+  if (!_INGEST_PLAN_CONFLICT_CODES.has(code)) return false;
+  const data = step?.result?.data ?? envelope?.data;
+  if (data && typeof data === 'object' && data.retryable === false) return false;
+  return true;
+}
+
+/**
+ * One replay: plan_get (archived) then ingest_orphans with dependsOn — matches server ingress ladder.
+ */
+export async function maybeRetryIngestOrphansPlanConflict(envelope, batch, executeFn, opts = {}) {
+  if (opts._ingestConflictRetried) return envelope;
+  if (!isIngestOrphansPlanConflictEnvelope(envelope, batch)) return envelope;
+  const step = batch?.steps?.[0];
+  if (!step || typeof step !== 'object') return envelope;
+  const params =
+    step.params && typeof step.params === 'object' ? { ...step.params } : {};
+  const pid = Number(params.project_id ?? batch?.context?.project_id ?? 1);
+  if (Number.isFinite(pid) && pid > 0) params.project_id = pid;
+  const replay = {
+    context: batch?.context,
+    options: batch?.options,
+    steps: [
+      {
+        id: 'pg',
+        action: 'agents.plan_get',
+        params: { project_id: pid, home: 'project', include_archived: true },
+      },
+      {
+        id: 'io',
+        action: _INGEST_ORPHANS_ACTION,
+        params,
+        dependsOn: ['pg'],
+      },
+    ],
+  };
+  await sleep(Math.min(Math.max(Number(opts.ingestConflictBackoffMs) || 600, 200), 5000));
+  return executeFn(replay, {
+    ...opts,
+    _ingestConflictRetried: true,
+    _skipOperatorSliceRetry: true,
+  });
+}
+
 export async function maybeRetryEcosystemSliceBusy(envelope, batch, executeFn, opts = {}) {
   const action = String(batch?.steps?.[0]?.action || '').trim();
   const allow = opts.actions ?? _SLICE_BUSY_ACTIONS;

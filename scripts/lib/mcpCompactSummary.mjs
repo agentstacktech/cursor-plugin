@@ -341,6 +341,12 @@ function backlogSummary(data) {
   if (data.count !== undefined) {
     out.count = data.count;
   }
+  if (data.error_code) {
+    out.error_code = data.error_code;
+  }
+  if (data.retryable === true) {
+    out.retryable = true;
+  }
   return out;
 }
 
@@ -1162,6 +1168,10 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
       failed_step_index: executeResponse?.failed_step_index,
       partial_success: executeResponse?.partial_success,
     };
+    const failPayload = executeResponse?.data;
+    if (failPayload && typeof failPayload === 'object' && failPayload.retryable === true) {
+      row.retryable = true;
+    }
     const code = String(row.error_code || '').toLowerCase();
     if (
       failedAction &&
@@ -1181,12 +1191,16 @@ export function compactExecuteSummary(executeResponse, opts = {}) {
       ok: String(step.status || '').toLowerCase() === 'success',
     };
     if (!base.ok) {
+      const failData = stepData(step);
       const row = {
         ...base,
         error_code: step.error_code,
         error: compactErrorText(step.error_message || step.error).slice(0, 240) ||
           compactErrorText(step.error),
       };
+      if (failData?.retryable === true) {
+        row.retryable = true;
+      }
       if (step.error_code === 'client_timeout' && step.action) {
         row.retry_hint = `npm run mcp:exec -- --project-id 1 --compact ${step.action}`;
       }

@@ -15,6 +15,33 @@ const INTAKE_ARTIFACT_MAX_AGE_MS = 45 * 60 * 1000;
 
 export const OPERATOR_HANDLES = ['cursor-ops', 'cursor-deploy'];
 
+/**
+ * Collapse legacy AGENTSTACK_MCP_INTAKE_* env combos to three operator presets.
+ * @param {'fast'|'full'|'shed'|string} preset
+ */
+export function applyMcpIntakePreset(preset) {
+  const p = String(preset || '').trim().toLowerCase();
+  if (!p || p === 'default') return;
+  if (p === 'fast') {
+    process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX = '1';
+    process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO = '1';
+    return;
+  }
+  if (p === 'full') {
+    process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG = '1';
+    process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO = '0';
+    process.env.AGENTSTACK_MCP_INTAKE_WG_EVERY_POLL = '1';
+    return;
+  }
+  if (p === 'shed') {
+    process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX = '1';
+    process.env.AGENTSTACK_MCP_INTAKE_TAIL_REPORTS_ONLY = '1';
+    process.env.AGENTSTACK_MCP_INTAKE_BACKLOG_REPAIR = '0';
+    return;
+  }
+  throw new Error(`unknown intake preset: ${p} (use fast, full, or shed)`);
+}
+
 const INBOX_PARAMS = {
   reply_for_scope: 'pending',
   include_messages: false,

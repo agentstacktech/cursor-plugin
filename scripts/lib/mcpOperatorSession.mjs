@@ -76,6 +76,13 @@ export async function executeBatch(batch, opts = {}) {
       async (b, o) => normalizeSingleExecuteEnvelope(await runOnce(b)),
       { timeoutMs },
     );
+    const { maybeRetryIngestOrphansPlanConflict } = await import('./mcpExecuteStepRetry.mjs');
+    normalized = await maybeRetryIngestOrphansPlanConflict(
+      normalized,
+      anchored,
+      async (b, o) => normalizeSingleExecuteEnvelope(await runOnce(b)),
+      { timeoutMs },
+    );
     result = normalized;
   }
   const steps = anchored?.steps;

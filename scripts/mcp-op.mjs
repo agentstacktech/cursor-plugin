@@ -21,6 +21,7 @@ import {
   phaseLog,
   setIntakeStdoutMirror,
 } from './lib/mcpIntakePhased.mjs';
+import { applyMcpIntakePreset } from './lib/mcpOpPresets.mjs';
 import {
   emitOpResult,
   runReadBatch,
@@ -129,7 +130,7 @@ function usage() {
   console.error(`Usage: node mcp-op.mjs <command> [options] [key=value ...]
 
 Commands:
-  intake              Phase 0 poll (bus + plan + backlog + work_next)
+  intake [fast|full|shed]  Phase 0 poll (presets collapse legacy INTAKE_* env)
   work-next           agents.work_next rank_only compact (tail: detail=full | include_execution_eligibility=true for claim prep)
   backlog             diagnostics.reports.backlog_summary
   plan                agents.plan_get (default compact; pass detail= body node_id= …)
@@ -217,9 +218,14 @@ async function runIntake(pid, {
   manifestOnlyCli,
   skipBacklogSummaryCli,
   ingestProbeCli,
+  intakePreset,
 }) {
   setIntakeStdoutMirror(true);
   phaseLog(`intake: cli invoked (progress file: ${opProgressLogPath()})`);
+  if (intakePreset) {
+    applyMcpIntakePreset(intakePreset);
+    phaseLog(`intake: preset=${intakePreset}`);
+  }
   if (skipInboxCli) {
     process.env.AGENTSTACK_MCP_INTAKE_SKIP_INBOX = '1';
   }
@@ -280,7 +286,11 @@ async function main() {
 
   let batch;
   switch (command) {
-    case 'intake':
+    case 'intake': {
+      const presetRaw = String(tail[0] || '').trim().toLowerCase();
+      const intakePreset = ['fast', 'full', 'shed'].includes(presetRaw)
+        ? presetRaw
+        : undefined;
       await runIntake(projectId, {
         full,
         writeArtifact,
@@ -292,8 +302,10 @@ async function main() {
         manifestOnlyCli,
         skipBacklogSummaryCli,
         ingestProbeCli,
+        intakePreset,
       });
       return;
+    }
     case 'work-next': {
       const wnExtra = paramsFromTail(projectId, tail);
       const wnParams = workNextParamsFromOperatorTail(projectId, wnExtra);

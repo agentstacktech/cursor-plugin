@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {
   isEcosystemSliceBusyEnvelope,
+  isIngestOrphansPlanConflictEnvelope,
   isPostgresMutationPausedEnvelope,
 } from './lib/mcpExecuteStepRetry.mjs';
 import {
@@ -56,6 +57,25 @@ assert.equal(
     retry_after_ms: 2000,
   }),
   false,
+);
+
+assert.equal(
+  isIngestOrphansPlanConflictEnvelope(
+    {
+      ok: false,
+      error_code: 'plan_archive_conflict',
+      retryable: false,
+    },
+    {
+      steps: [
+        {
+          action: 'diagnostics.reports.ingest_orphans',
+          params: { project_id: 1, dry_run: false },
+        },
+      ],
+    },
+  ),
+  true,
 );
 
 console.log('✔ mcp claim persist gate + slice busy detection');
