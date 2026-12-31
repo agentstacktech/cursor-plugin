@@ -28,8 +28,10 @@ import { normalizeStepParams } from './lib/mcpOpParams.mjs';
 import { batchTimeoutMs } from './lib/mcpOpTimeout.mjs';
 import { executeBatch } from './lib/mcpOperatorSession.mjs';
 import {
+  HOSTING_GREP_CAP,
   HOSTING_PATCH_CAP,
   HOSTING_PUT_CAP,
+  splitHostingGrepSteps,
   splitHostingPatchSteps,
   splitHostingPutSteps,
   splitHubTenantBatch,
@@ -612,6 +614,24 @@ async function main() {
       // hub+tenant tolerated with --force-scope
     }
   }
+  const hostingGrepParts = splitHostingGrepSteps(batch);
+  if (hostingGrepParts) {
+    console.error(
+      `[mcp-execute] split-hosting-grep: ${hostingGrepParts.length} sequential executes (${batch.steps?.length || 0} steps, cap=${HOSTING_GREP_CAP})`,
+    );
+    const merged = { data: { steps: [] } };
+    for (const part of hostingGrepParts) {
+      const partOut = await postOperatorBatch(part);
+      const steps = partOut?.data?.steps ?? partOut?.steps ?? [];
+      if (Array.isArray(steps)) merged.data.steps.push(...steps);
+      const failed = steps?.some((s) => s && s.ok === false);
+      if (failed && part.options?.stopOnError !== false) break;
+    }
+    const mergedView = compact ? compactExecuteSummary(merged, { full: false }) : merged;
+    console.log(JSON.stringify(mergedView, null, 2));
+    return;
+  }
+
   const hostingPatchParts = splitHostingPatchSteps(batch);
   if (hostingPatchParts) {
     console.error(

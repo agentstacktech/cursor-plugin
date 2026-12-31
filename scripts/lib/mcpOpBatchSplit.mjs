@@ -5,6 +5,42 @@
 
 export const HOSTING_PUT_CAP = 4;
 export const HOSTING_PATCH_CAP = 5;
+/** Align with shared/mcp/execute_budget.py HOSTING_SYNC_MULTI_GREP_CAP */
+export const HOSTING_GREP_CAP = 2;
+
+const HOSTING_GREP_ACTIONS = new Set([
+  'hosting.bucket.grep',
+  'hosting.bucket.search',
+  'hosting.workspace.grep',
+  'hosting.workspace.files.grep',
+  'hosting.files.grep',
+]);
+
+export function isHostingGrepAction(action) {
+  return HOSTING_GREP_ACTIONS.has(String(action || '').trim());
+}
+
+/** Split read/execute batches when grep steps exceed server sync cap (avoids hosting_batch_grep_cap_exceeded). */
+export function splitHostingGrepSteps(batch, cap = HOSTING_GREP_CAP) {
+  const steps = Array.isArray(batch?.steps) ? batch.steps : [];
+  const greps = [];
+  const rest = [];
+  for (const step of steps) {
+    if (!step || typeof step !== 'object') continue;
+    if (isHostingGrepAction(step.action)) greps.push(step);
+    else rest.push(step);
+  }
+  if (greps.length <= cap) return null;
+  const chunks = [];
+  for (let i = 0; i < greps.length; i += cap) {
+    chunks.push(greps.slice(i, i + cap));
+  }
+  const executes = chunks.map((chunk, idx) => ({
+    ...batch,
+    steps: idx === chunks.length - 1 ? [...chunk, ...rest] : [...chunk],
+  }));
+  return executes.length > 1 ? executes : null;
+}
 
 export function splitHostingPatchSteps(batch, cap = HOSTING_PATCH_CAP) {
   const steps = Array.isArray(batch?.steps) ? batch.steps : [];
