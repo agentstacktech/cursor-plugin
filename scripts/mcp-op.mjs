@@ -96,6 +96,7 @@ import {
 import {
   attachOperatorWorkNextAgentId,
   ensureClaimAgentId,
+  ensureIfMatchRevision,
   runOperatorParentRollup,
 } from './lib/mcpWgRun.mjs';
 import {
@@ -425,7 +426,8 @@ async function main() {
           full,
           phaseLog,
           label,
-          maxAttempts: 4,
+          maxAttempts: 10,
+          retryDelayMs: 2500,
           sliceBusyMaxAttempts: 5,
           postgresBackoffMs: 3500,
         });
@@ -519,7 +521,13 @@ async function main() {
             return resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close');
           },
           runSingleBatch,
-          { full, phaseLog, label: 'wg-operator-close' },
+          {
+            full,
+            phaseLog,
+            label: 'wg-operator-close',
+            maxAttempts: 12,
+            retryDelayMs: 3000,
+          },
         );
         emitOpResult(patchResult.compact);
         return;
@@ -554,7 +562,13 @@ async function main() {
             });
           },
           runSingleBatch,
-          { full, phaseLog, label: 'wg-operator-close-many' },
+          {
+            full,
+            phaseLog,
+            label: 'wg-operator-close-many',
+            maxAttempts: 12,
+            retryDelayMs: 3000,
+          },
         );
         emitOpResult(patchResult.compact);
         return;
@@ -592,10 +606,11 @@ async function main() {
         const patchResult = await runPlanPatchBatchWithCasRetry(
           async () => {
             const patchParams = await wgSetStatusParamsFromTail(projectId, tail);
+            await ensureIfMatchRevision(projectId, patchParams, 'mcp-op wg-set-status');
             return resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-set-status');
           },
           runSingleBatch,
-          { full, phaseLog, label: 'wg-set-status' },
+          { full, phaseLog, label: 'wg-set-status', maxAttempts: 8, retryDelayMs: 1500 },
         );
         emitOpResult(patchResult.compact);
         return;
@@ -730,21 +745,14 @@ async function main() {
         });
         return;
       }
-      batch = resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-patch');
-      let patchResult = await runSingleBatch(batch, { full });
-      if (
-        patchResult.compact?.ok === false &&
-        executeRawFailedWithPlanRevisionConflict(patchResult.raw)
-      ) {
-        phaseLog('wg-patch: plan_revision_conflict — retry once with fresh revision prefetch');
-        const retryParams = await planPatchParamsFromTail(projectId, tail);
-        const retryBatch = resolvePlanPatchBatch(
-          projectId,
-          retryParams,
-          'mcp-op wg-patch cas-retry',
-        );
-        patchResult = await runSingleBatch(retryBatch, { full });
-      }
+      const patchResult = await runPlanPatchBatchWithCasRetry(
+        async () => {
+          await ensureIfMatchRevision(projectId, patchParams, 'mcp-op wg-patch');
+          return resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-patch');
+        },
+        runSingleBatch,
+        { full, phaseLog, label: 'mcp-op wg-patch', maxAttempts: 12, retryDelayMs: 3000 },
+      );
       emitOpResult(patchResult.compact);
       return;
     }

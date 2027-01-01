@@ -24,6 +24,11 @@ export function revisionOnlyPlanGetParams(pid = 1, overrides = {}) {
   };
 }
 
+/** Writable graph revision for plan_patch CAS (graph_health, not plan_get summary). */
+export function revisionOnlyGraphHealthParams(pid = 1, overrides = {}) {
+  return { project_id: pid, ...overrides };
+}
+
 /**
  * Operator poll handoff — plan_get step shared by intake tail and wg-loop callers.
  * @param {number} pid
@@ -166,8 +171,8 @@ export function wgPlanRevisionBatch(pid = 1) {
     steps: [
       {
         id: 'revision',
-        action: 'agents.plan_get',
-        params: revisionOnlyPlanGetParams(pid),
+        action: 'agents.graph_health',
+        params: revisionOnlyGraphHealthParams(pid),
       },
     ],
   };
@@ -232,8 +237,8 @@ export function wgPlanPatchBatch(pid, patchParams, opts = {}) {
     steps: [
       {
         id: 'revision',
-        action: 'agents.plan_get',
-        params: revisionOnlyPlanGetParams(pid),
+        action: 'agents.graph_health',
+        params: revisionOnlyGraphHealthParams(pid),
       },
       {
         id: opts.stepId || 'patch',
@@ -245,13 +250,13 @@ export function wgPlanPatchBatch(pid, patchParams, opts = {}) {
   };
 }
 
-/** One plan_get then chained plan_patch steps (batch CAS revision carry). */
+/** One graph_health then chained plan_patch steps (batch CAS revision carry). */
 export function wgPlanPatchOpsChunksBatch(pid, opsChunks, opts = {}) {
   const steps = [
     {
       id: 'revision',
-      action: 'agents.plan_get',
-      params: revisionOnlyPlanGetParams(pid),
+      action: 'agents.graph_health',
+      params: revisionOnlyGraphHealthParams(pid),
     },
   ];
   opsChunks.forEach((ops, i) => {

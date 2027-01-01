@@ -6,8 +6,29 @@
 import { stepResultData } from './mcpCompactSummary.mjs';
 import { responseSteps } from './mcpIntakePhased.mjs';
 
+/** Writable graph revision for plan_patch CAS (prefer graph_health fields). */
+export function graphRevisionFromData(data) {
+  if (!data || typeof data !== 'object') return undefined;
+  const row = data;
+  const candidates = [
+    row.graph_revision,
+    row.revision,
+    row.plan_graph?.revision,
+    row.graph_health?.revision,
+    row.graph_health?.graph_revision,
+  ];
+  for (const rev of candidates) {
+    if (rev === undefined || rev === null) continue;
+    const n = Number(rev);
+    return Number.isFinite(n) ? n : rev;
+  }
+  return undefined;
+}
+
 /** @param {unknown} data plan_get payload */
 export function planRevisionFromData(data) {
+  const fromGraph = graphRevisionFromData(data);
+  if (fromGraph !== undefined) return fromGraph;
   if (!data || typeof data !== 'object') return undefined;
   const row = data;
   const candidates = [
@@ -67,7 +88,13 @@ export function nodeStatusFromPlanGetData(data, nodeId) {
 export function planRevisionFromExecute(executeResponse) {
   const steps = responseSteps(executeResponse);
   for (const step of steps) {
-    if (step?.action !== 'agents.plan_get' || step?.status !== 'success') continue;
+    if (step?.status !== 'success') continue;
+    if (step?.action === 'agents.graph_health' || step?.action === 'agents.graph_health_meta') {
+      const rev = graphRevisionFromData(stepResultData(step));
+      if (rev !== undefined) return rev;
+      continue;
+    }
+    if (step?.action !== 'agents.plan_get') continue;
     const rev = planRevisionFromData(stepResultData(step));
     if (rev !== undefined) return rev;
   }

@@ -65,20 +65,23 @@ export async function runPlanPatchBatchWithCasRetry(buildBatch, runSingleBatch, 
     label = 'plan_patch',
     maxAttempts = 3,
     retryDelayMs = 1200,
+    retryBackoff = 1.5,
     sliceBusyMaxAttempts = 10,
   } = opts;
   let result = await runSingleBatch(await buildBatch(), { full });
   let attempt = 1;
+  let delayMs = retryDelayMs;
   while (
     attempt < maxAttempts &&
     result.compact?.ok === false &&
     executeRawFailedWithPlanRevisionConflict(result.raw)
   ) {
     phaseLog(
-      `${label}: plan_revision_conflict — retry ${attempt}/${maxAttempts - 1} after ${retryDelayMs}ms`,
+      `${label}: plan_revision_conflict — retry ${attempt}/${maxAttempts - 1} after ${delayMs}ms`,
     );
-    await new Promise((r) => setTimeout(r, retryDelayMs));
+    await new Promise((r) => setTimeout(r, delayMs));
     attempt += 1;
+    delayMs = Math.min(15000, Math.round(delayMs * retryBackoff));
     result = await runSingleBatch(await buildBatch(), { full });
   }
   if (result.compact?.ok === false && batchFailedWithSliceOrPg(result.compact, result.raw)) {
