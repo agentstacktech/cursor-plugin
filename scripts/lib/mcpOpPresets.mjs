@@ -31,6 +31,7 @@ export function applyMcpIntakePreset(preset) {
     process.env.AGENTSTACK_MCP_INTAKE_FULL_BACKLOG = '1';
     process.env.AGENTSTACK_MCP_INTAKE_SKIP_BACKLOG_WHEN_ORPHAN_ZERO = '0';
     process.env.AGENTSTACK_MCP_INTAKE_WG_EVERY_POLL = '1';
+    process.env.AGENTSTACK_MCP_INTAKE_CONSISTENCY = '1';
     return;
   }
   if (p === 'shed') {
@@ -273,6 +274,14 @@ function intakeSkipBacklogSummary() {
   return intakeTailSkipsBacklogSummary();
 }
 
+/** Full intake / nightly: append lite consistency scan (not default fast poll). */
+function intakeWantsConsistencyScan() {
+  const v = String(process.env.AGENTSTACK_MCP_INTAKE_CONSISTENCY || '')
+    .trim()
+    .toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
 /** Optional fourth tail step: dry_run ingest reuses batch backlog stash (flow validation). */
 export function intakeIngestDryRunProbeEnabled() {
   const v = String(process.env.AGENTSTACK_MCP_INTAKE_INGEST_PROBE || '')
@@ -318,6 +327,18 @@ export function platformIntakeTailBatch(pid = 1, overrides = {}) {
       dependsOn: ['reports'],
     });
   }
+  if (intakeWantsConsistencyScan()) {
+    steps.push({
+      id: 'consistency',
+      action: 'diagnostics.consistency.scan',
+      params: {
+        project_id: pid,
+        scan_profile: 'lite',
+        sync_plan: false,
+        include_facets: true,
+      },
+    });
+  }
   if (!intakeTailSkipsWorkNext()) {
     steps.push({
       id: 'wg',
@@ -340,6 +361,9 @@ export function intakeTailStepIds() {
     if (intakeIngestDryRunProbeEnabled()) {
       ids.push('ingest_probe');
     }
+  }
+  if (intakeWantsConsistencyScan()) {
+    ids.push('consistency');
   }
   if (!intakeTailSkipsWorkNext()) {
     ids.push('wg');
