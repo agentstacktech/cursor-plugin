@@ -514,12 +514,16 @@ async function main() {
       const prefetchStatus = true;
       try {
         const patchResult = await runPlanPatchBatchWithCasRetry(
-          async () => {
+          async (retryCtx = {}) => {
             const closeParams = await planOperatorCloseParamsFromTail(projectId, tail, {
               prefetchStatus,
             });
-            delete closeParams.if_match_revision;
-            await ensureIfMatchRevision(projectId, closeParams, 'mcp-op wg-operator-close');
+            if (retryCtx.forcedIfMatchRevision) {
+              closeParams.if_match_revision = retryCtx.forcedIfMatchRevision;
+            } else {
+              delete closeParams.if_match_revision;
+              await ensureIfMatchRevision(projectId, closeParams, 'mcp-op wg-operator-close');
+            }
             return resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close');
           },
           runSingleBatch,
@@ -562,6 +566,7 @@ async function main() {
             );
             return wgPlanPatchOpsChunksBatch(projectId, chunks, {
               operator_trace: 'mcp-op wg-operator-close-many',
+              ifMatchRevision: closeParams.if_match_revision,
             });
           },
           runSingleBatch,
@@ -607,9 +612,13 @@ async function main() {
     case 'wg-set-status': {
       try {
         const patchResult = await runPlanPatchBatchWithCasRetry(
-          async () => {
+          async (retryCtx = {}) => {
             const patchParams = await wgSetStatusParamsFromTail(projectId, tail);
-            await ensureIfMatchRevision(projectId, patchParams, 'mcp-op wg-set-status');
+            if (retryCtx.forcedIfMatchRevision) {
+              patchParams.if_match_revision = retryCtx.forcedIfMatchRevision;
+            } else {
+              await ensureIfMatchRevision(projectId, patchParams, 'mcp-op wg-set-status');
+            }
             return resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-set-status');
           },
           runSingleBatch,
@@ -760,9 +769,13 @@ async function main() {
         return;
       }
       const patchResult = await runPlanPatchBatchWithCasRetry(
-        async () => {
-          delete patchParams.if_match_revision;
-          await ensureIfMatchRevision(projectId, patchParams, 'mcp-op wg-patch');
+        async (retryCtx = {}) => {
+          if (retryCtx.forcedIfMatchRevision) {
+            patchParams.if_match_revision = retryCtx.forcedIfMatchRevision;
+          } else {
+            delete patchParams.if_match_revision;
+            await ensureIfMatchRevision(projectId, patchParams, 'mcp-op wg-patch');
+          }
           return resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-patch');
         },
         runSingleBatch,
@@ -1034,8 +1047,11 @@ async function main() {
         buildOperatorCloseOpsForIds(chunk, evidence, { fromStatus }),
       );
       phaseLog(`report-wg-sweep: closing ${ids.length} node(s) in ${opsChunks.length} patch chunk(s)`);
+      const sweepCasParams = { project_id: projectId };
+      await ensureIfMatchRevision(projectId, sweepCasParams, 'mcp-op report-wg-sweep');
       const patchBatch = wgPlanPatchOpsChunksBatch(projectId, opsChunks, {
         operator_trace: 'mcp-op report-wg-sweep',
+        ifMatchRevision: sweepCasParams.if_match_revision,
       });
       const patchRun = await runSequentialBatch(patchBatch, {
         full,

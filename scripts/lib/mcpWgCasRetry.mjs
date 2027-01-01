@@ -3,6 +3,7 @@
  */
 
 import { extractFailedStepMeta } from './mcpOpUiOutcome.mjs';
+import { planPatchConflictCurrentRevision } from './mcpOpStepData.mjs';
 import {
   isEcosystemSliceBusyEnvelope,
   isPostgresTransientEnvelope,
@@ -68,7 +69,11 @@ export async function runPlanPatchBatchWithCasRetry(buildBatch, runSingleBatch, 
     retryBackoff = 1.5,
     sliceBusyMaxAttempts = 10,
   } = opts;
-  let result = await runSingleBatch(await buildBatch(), { full });
+  let forcedIfMatchRevision;
+  let result = await runSingleBatch(
+    await buildBatch(forcedIfMatchRevision ? { forcedIfMatchRevision } : {}),
+    { full },
+  );
   let attempt = 1;
   let delayMs = retryDelayMs;
   while (
@@ -76,13 +81,25 @@ export async function runPlanPatchBatchWithCasRetry(buildBatch, runSingleBatch, 
     result.compact?.ok === false &&
     executeRawFailedWithPlanRevisionConflict(result.raw)
   ) {
-    phaseLog(
-      `${label}: plan_revision_conflict — retry ${attempt}/${maxAttempts - 1} after ${delayMs}ms`,
-    );
-    await new Promise((r) => setTimeout(r, delayMs));
+    const liveRev = planPatchConflictCurrentRevision(result.raw);
+    if (liveRev) {
+      forcedIfMatchRevision = liveRev;
+      phaseLog(
+        `${label}: plan_revision_conflict — retry ${attempt}/${maxAttempts - 1} with current_revision=${liveRev}`,
+      );
+    } else {
+      forcedIfMatchRevision = undefined;
+      phaseLog(
+        `${label}: plan_revision_conflict — retry ${attempt}/${maxAttempts - 1} after ${delayMs}ms`,
+      );
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
     attempt += 1;
     delayMs = Math.min(15000, Math.round(delayMs * retryBackoff));
-    result = await runSingleBatch(await buildBatch(), { full });
+    result = await runSingleBatch(
+      await buildBatch(forcedIfMatchRevision ? { forcedIfMatchRevision } : {}),
+      { full },
+    );
   }
   if (result.compact?.ok === false && batchFailedWithSliceOrPg(result.compact, result.raw)) {
     const batch = await buildBatch();

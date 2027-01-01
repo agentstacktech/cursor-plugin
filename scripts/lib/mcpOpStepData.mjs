@@ -85,6 +85,22 @@ export function nodeStatusFromPlanGetData(data, nodeId) {
   return undefined;
 }
 
+/** Writable leaf revision from plan_patch conflict payload (not contour summary). */
+export function planPatchConflictCurrentRevision(executeResponse) {
+  const steps = responseSteps(executeResponse);
+  for (const step of steps) {
+    if (step?.action !== 'agents.plan_patch') continue;
+    const data = stepResultData(step);
+    const cur = data?.current_revision ?? data?.recovery?.params?.if_match_revision;
+    const n = Number(cur);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  const root = executeResponse?.data ?? executeResponse;
+  const rec = root?.recovery?.params?.if_match_revision;
+  const n = Number(rec);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 export function planRevisionFromExecute(executeResponse) {
   const steps = responseSteps(executeResponse);
   for (const step of steps) {
