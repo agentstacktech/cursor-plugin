@@ -409,6 +409,12 @@ async function loadBatch({
   const options = { stopOnError: true };
   if (executionIntent) {
     options.execution_intent = executionIntent;
+  } else if (
+    typeof action === 'string' &&
+    (action.startsWith('agents.plan_') ||
+      action.startsWith('diagnostics.reports.reconcile_'))
+  ) {
+    options.execution_intent = 'direct';
   }
   if (focusNodeId) {
     options.focus_node_id = focusNodeId;
