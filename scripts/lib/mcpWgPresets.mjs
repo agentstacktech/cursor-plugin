@@ -252,21 +252,32 @@ export function wgPlanPatchBatch(pid, patchParams, opts = {}) {
 
 /** One graph_health then chained plan_patch steps (batch CAS revision carry). */
 export function wgPlanPatchOpsChunksBatch(pid, opsChunks, opts = {}) {
-  const steps = [
-    {
+  const pinnedRev = opts.ifMatchRevision;
+  const hasPinned =
+    pinnedRev !== undefined && pinnedRev !== null && String(pinnedRev).trim() !== '';
+  const steps = [];
+  if (!hasPinned) {
+    steps.push({
       id: 'revision',
       action: 'agents.graph_health',
       params: revisionOnlyGraphHealthParams(pid),
-    },
-  ];
+    });
+  }
   opsChunks.forEach((ops, i) => {
-    const dep = i === 0 ? 'revision' : `patch-${i - 1}`;
-    steps.push({
+    const dep = hasPinned ? (i === 0 ? null : `patch-${i - 1}`) : i === 0 ? 'revision' : `patch-${i - 1}`;
+    const params = { project_id: pid, ops };
+    if (hasPinned && i === 0) {
+      params.if_match_revision = pinnedRev;
+    }
+    const row = {
       id: `patch-${i}`,
       action: 'agents.plan_patch',
-      params: { project_id: pid, ops },
-      dependsOn: [dep],
-    });
+      params,
+    };
+    if (dep) {
+      row.dependsOn = [dep];
+    }
+    steps.push(row);
   });
   return {
     context: { project_id: pid },
