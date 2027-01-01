@@ -518,6 +518,8 @@ async function main() {
             const closeParams = await planOperatorCloseParamsFromTail(projectId, tail, {
               prefetchStatus,
             });
+            delete closeParams.if_match_revision;
+            await ensureIfMatchRevision(projectId, closeParams, 'mcp-op wg-operator-close');
             return resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close');
           },
           runSingleBatch,
@@ -546,6 +548,7 @@ async function main() {
         const patchResult = await runPlanPatchBatchWithCasRetry(
           async () => {
             const closeParams = await planOperatorCloseManyParamsFromTail(projectId, tail);
+            await ensureIfMatchRevision(projectId, closeParams, 'mcp-op wg-operator-close-many');
             const { ops, ...rest } = closeParams;
             if (Array.isArray(ops) && ops.length <= PLAN_PATCH_MAX_OPS) {
               return resolvePlanPatchBatch(projectId, closeParams, 'mcp-op wg-operator-close-many');
@@ -723,10 +726,21 @@ async function main() {
             chunkParams.if_match_revision = chunkRevision;
           }
           const patchResult = await runPlanPatchBatchWithCasRetry(
-            async () =>
-              resolvePlanPatchBatch(projectId, chunkParams, `mcp-op wg-patch chunk ${ci + 1}`),
+            async () => {
+              delete chunkParams.if_match_revision;
+              await ensureIfMatchRevision(
+                projectId,
+                chunkParams,
+                `mcp-op wg-patch chunk ${ci + 1}`,
+              );
+              return resolvePlanPatchBatch(
+                projectId,
+                chunkParams,
+                `mcp-op wg-patch chunk ${ci + 1}`,
+              );
+            },
             runSingleBatch,
-            { full, phaseLog, label: `wg-patch chunk ${ci + 1}/${opChunks.length}` },
+            { full, phaseLog, label: `mcp-op wg-patch chunk ${ci + 1}/${opChunks.length}` },
           );
           lastCompact = patchResult.compact;
           if (lastCompact?.ok === false) {
@@ -747,6 +761,7 @@ async function main() {
       }
       const patchResult = await runPlanPatchBatchWithCasRetry(
         async () => {
+          delete patchParams.if_match_revision;
           await ensureIfMatchRevision(projectId, patchParams, 'mcp-op wg-patch');
           return resolvePlanPatchBatch(projectId, patchParams, 'mcp-op wg-patch');
         },
