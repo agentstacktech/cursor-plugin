@@ -7,6 +7,7 @@ import {
 } from './lib/mcpExecuteStepRetry.mjs';
 import {
   claimPatchPersistGate,
+  planClaimTerminalNoSliceRetry,
   reconcileClaimReceiptPersist,
 } from './lib/mcpClaimPersistGate.mjs';
 
@@ -57,6 +58,38 @@ assert.equal(
     retry_after_ms: 2000,
   }),
   false,
+);
+
+assert.equal(
+  planClaimTerminalNoSliceRetry(
+    {
+      ok: false,
+      steps: [
+        {
+          action: 'agents.plan_claim',
+          result: {
+            data: {
+              claimed: [],
+              task_list: { plan_patch_skipped: true, new_revision: 5060 },
+              previous_revision: 5060,
+            },
+          },
+        },
+      ],
+    },
+    null,
+  ),
+  true,
+);
+assert.equal(
+  planClaimTerminalNoSliceRetry(
+    {
+      ok: false,
+      steps: [{ action: 'agents.plan_claim', error_code: 'node_not_found' }],
+    },
+    null,
+  ),
+  true,
 );
 
 assert.equal(

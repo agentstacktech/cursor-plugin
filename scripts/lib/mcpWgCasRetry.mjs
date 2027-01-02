@@ -10,6 +10,7 @@ import {
   maybeRetryEcosystemSliceBusy,
 } from './mcpExecuteStepRetry.mjs';
 import { normalizeSingleExecuteEnvelope } from './mcpNormalizeWire.mjs';
+import { planClaimTerminalNoSliceRetry } from './mcpClaimPersistGate.mjs';
 
 /** @param {unknown} raw */
 /** @param {unknown} compactOrRaw */
@@ -101,7 +102,11 @@ export async function runPlanPatchBatchWithCasRetry(buildBatch, runSingleBatch, 
       { full },
     );
   }
-  if (result.compact?.ok === false && batchFailedWithSliceOrPg(result.compact, result.raw)) {
+  if (
+    result.compact?.ok === false &&
+    !planClaimTerminalNoSliceRetry(result.raw, result.compact) &&
+    batchFailedWithSliceOrPg(result.compact, result.raw)
+  ) {
     const batch = await buildBatch();
     const retried = await maybeRetryEcosystemSliceBusy(
       normalizeSingleExecuteEnvelope(result.raw ?? result.compact ?? {}),

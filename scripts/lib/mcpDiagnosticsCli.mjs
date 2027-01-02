@@ -42,6 +42,22 @@ function capReportResolveSummary(text) {
   return `${s.slice(0, REPORT_RESOLVE_SUMMARY_MAX - 1)}…`;
 }
 
+function resolutionKindFromParams(params) {
+  const kind = String(params.resolution_kind ?? params.resolutionKind ?? '').trim().toLowerCase();
+  return kind || undefined;
+}
+
+function attachResolutionFields(params, peeled, summary) {
+  const out = {
+    status: String(params.status || 'resolved'),
+    summary,
+    resolution_summary: summary,
+  };
+  const kind = resolutionKindFromParams(params);
+  if (kind) out.resolution_kind = kind;
+  return out;
+}
+
 async function resolveReportSummary(params, peeled) {
   const inline = String(params.summary ?? params.note ?? '').trim();
   if (inline) return capReportResolveSummary(inline);
@@ -72,8 +88,7 @@ export async function reportResolveParamsFromTail(projectId, tail) {
   const summary = await resolveReportSummary(params, peeled);
   const out = {
     report_id: rid,
-    status: String(params.status || 'resolved'),
-    summary,
+    ...attachResolutionFields(params, peeled, summary),
   };
   const homeRaw = params.home_project_id ?? params.homeProjectId;
   if (homeRaw !== undefined && String(homeRaw).trim() !== '') {
@@ -97,6 +112,9 @@ export function reportResolveOpsBatch(
       report_id: p.report_id || p.report_ids?.[0],
       status: p.status,
     };
+    if (p.resolution_kind) {
+      actionParams.resolution_kind = p.resolution_kind;
+    }
     if (p.home_project_id != null) {
       actionParams.home_project_id = p.home_project_id;
     }
@@ -293,7 +311,6 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
     );
   }
   const summary = await resolveReportSummary(params, peeled);
-  const status = String(params.status || 'resolved');
   const capped = ids.slice(0, 50);
   const pid = Number(projectId);
   const homeRaw = params.home_project_id ?? params.homeProjectId;
@@ -301,14 +318,27 @@ export async function reportResolveManyStepsFromTail(projectId, tail) {
     homeRaw !== undefined && String(homeRaw).trim() !== ''
       ? { home_project_id: Number(homeRaw) }
       : { project_id: pid };
+  const fields = attachResolutionFields(params, peeled, summary);
+  if (capped.length > 1 && String(fields.status).toLowerCase() === 'resolved') {
+    return [
+      {
+        id: 'report-resolve-batch',
+        action: 'diagnostics.report_update',
+        params: {
+          ...homeScope,
+          report_ids: capped,
+          ...fields,
+        },
+      },
+    ];
+  }
   return capped.map((reportId, index) => ({
     id: capped.length === 1 ? 'report-resolve' : `report-resolve-${index + 1}`,
     action: 'diagnostics.report_update',
     params: {
       ...homeScope,
       report_id: reportId,
-      status,
-      summary,
+      ...fields,
     },
   }));
 }

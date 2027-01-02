@@ -421,15 +421,17 @@ async function main() {
               'mcp-op wg-claim',
             )
           : wgClaimBatch(projectId, params);
-      const runClaim = (params, label = 'wg-claim') =>
+      const multiClaim = claimParams.node_ids.length > 1;
+      const runClaim = (params, label = 'wg-claim', claimRetryOpts = {}) =>
         runPlanPatchBatchWithCasRetry(buildClaimBatchFor(params), runSingleBatch, {
           full,
           phaseLog,
           label,
-          maxAttempts: 10,
-          retryDelayMs: 2500,
-          sliceBusyMaxAttempts: 5,
-          postgresBackoffMs: 3500,
+          maxAttempts: multiClaim ? 4 : 10,
+          retryDelayMs: multiClaim ? 1500 : 2500,
+          sliceBusyMaxAttempts: multiClaim ? 1 : 5,
+          postgresBackoffMs: multiClaim ? 2500 : 3500,
+          ...claimRetryOpts,
         });
       const claimStep = (claimResult) =>
         claimResult.raw?.steps?.find((s) => s.id === 'claim') ??
@@ -457,6 +459,12 @@ async function main() {
         const claimed = [];
         const skipped = [];
         let pgRecoveryPaused = false;
+        const fallbackClaimOpts = {
+          maxAttempts: 3,
+          retryDelayMs: 1000,
+          sliceBusyMaxAttempts: 1,
+          postgresBackoffMs: 2500,
+        };
         for (const nid of claimParams.node_ids) {
           if (pgRecoveryPaused) {
             skipped.push({ node_id: nid, error_code: 'db_unavailable' });
@@ -467,7 +475,11 @@ async function main() {
             node_ids: [nid],
             if_match_revision: undefined,
           };
-          const one = await runClaim(single, `wg-claim ${nid}`);
+          const one = await runPlanPatchBatchWithCasRetry(
+            buildClaimBatchFor(single),
+            runSingleBatch,
+            { ...fallbackClaimOpts, label: `wg-claim ${nid}` },
+          );
           if (
             !claimStepOk(one) &&
             isPostgresMutationPausedEnvelope(

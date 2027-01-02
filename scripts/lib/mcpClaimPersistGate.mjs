@@ -11,6 +11,60 @@ export const PLAN_CLAIM_CONFLICT_CODES = new Set([
   'claim_persist_failed',
 ]);
 
+/** Claim failures where ecosystem_slice_busy retry cannot help (operator fast-fail). */
+export const PLAN_CLAIM_NO_SLICE_RETRY_CODES = new Set([
+  'claim_persist_skipped',
+  'claim_persist_failed',
+  'node_not_found',
+  'already_claimed',
+  'invalid_parameters',
+  'plan_claim_owner_conflict',
+  'planning_blocked',
+]);
+
+/**
+ * @param {unknown} raw
+ * @param {unknown} compact
+ */
+export function planClaimTerminalNoSliceRetry(raw, compact) {
+  const roots = [raw, compact].filter((x) => x && typeof x === 'object');
+  for (const root of roots) {
+    const steps = Array.isArray(root.steps) ? root.steps : [];
+    const claimStep =
+      steps.find((s) => s && (s.action === 'agents.plan_claim' || s.id === 'claim')) ||
+      (root.action === 'agents.plan_claim' ? root : null);
+    if (claimStep) {
+      const data = planClaimDataFromStep(claimStep);
+      if (data && typeof data === 'object') {
+        const tl = data.task_list;
+        if (tl && typeof tl === 'object') {
+          const gate = claimPatchPersistGate(
+            tl,
+            Number(data.previous_revision || 0),
+            Number(data.new_revision ?? data.revision ?? 0),
+          );
+          const gateCode = String(gate?.error_code || gate?.error || '').trim();
+          if (gateCode && PLAN_CLAIM_NO_SLICE_RETRY_CODES.has(gateCode)) return true;
+        }
+      }
+      const reconciled = reconcileClaimReceiptPersist(
+        data && typeof data === 'object' ? { ...data } : {},
+      );
+      const code = String(
+        reconciled.error_code ||
+          reconciled.error ||
+          claimStep.error_code ||
+          (typeof claimStep.error === 'string' ? claimStep.error : claimStep.error?.code) ||
+          '',
+      ).trim();
+      if (code && PLAN_CLAIM_NO_SLICE_RETRY_CODES.has(code)) return true;
+    }
+    const top = String(root.error_code || root.error || '').trim();
+    if (top && PLAN_CLAIM_NO_SLICE_RETRY_CODES.has(top)) return true;
+  }
+  return false;
+}
+
 /**
  * @param {Record<string, unknown>} payload — patch receipt or task_list body
  * @param {number} previousRevision
